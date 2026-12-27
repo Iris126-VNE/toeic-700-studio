@@ -1,6 +1,9 @@
-import { ArrowLeft, BookMarked, ClipboardCheck, Layers, Settings } from 'lucide-react';
+import { BookMarked, Layers, Settings } from 'lucide-react';
 import { AppShell } from './components/AppShell';
+import { SessionRunner } from './components/SessionRunner';
 import { AppProvider, useApp } from './context/AppContext';
+import { ExamSimulatorView } from './views/ExamSimulatorView';
+import { PartDrillsView } from './views/PartDrillsView';
 import { TodayView } from './views/TodayView';
 
 function TabPlaceholder({
@@ -27,62 +30,6 @@ function TabPlaceholder({
   );
 }
 
-function SessionPlaceholder() {
-  const { activeSession, exitSession } = useApp();
-  if (!activeSession) return null;
-
-  const limitMinutes = activeSession.timeLimitSeconds
-    ? Math.round(activeSession.timeLimitSeconds / 60)
-    : null;
-
-  return (
-    <div className="mx-auto flex min-h-screen max-w-[820px] flex-col justify-center px-6 py-12">
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-7 sm:p-8">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1 font-score text-[11.5px] font-semibold text-[var(--accent)]">
-            Chế độ tập trung (Focus Mode)
-          </span>
-          <span className="rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 font-score text-[11.5px] font-medium text-[var(--muted)]">
-            {activeSession.mode}
-          </span>
-        </div>
-
-        <h1 className="mt-4 text-[22px] font-bold tracking-tight text-[var(--ink)]">
-          {activeSession.title}
-        </h1>
-
-        <p className="mt-2 study-text text-[var(--muted)]">
-          Phiên học đã sẵn sàng với{' '}
-          <span className="font-score font-semibold text-[var(--ink)]">
-            {activeSession.questions.length}
-          </span>{' '}
-          câu hỏi
-          {limitMinutes !== null ? (
-            <>
-              {' '}
-              trong <span className="font-score font-semibold text-[var(--ink)]">{limitMinutes}</span> phút
-            </>
-          ) : (
-            ' (không giới hạn thời gian)'
-          )}
-          . Trình chạy bài thi chi tiết sẽ được kết nối ở bước tiếp theo.
-        </p>
-
-        <div className="mt-6 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={exitSession}
-            className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13.5px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
-          >
-            <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
-            Thoát phiên học
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function AppContent() {
   const { loading, activeTab, activeSession } = useApp();
 
@@ -102,21 +49,13 @@ function AppContent() {
   return (
     <AppShell>
       {activeSession !== null ? (
-        <SessionPlaceholder />
+        <SessionRunner key={activeSession.id} session={activeSession} />
       ) : activeTab === 'today' ? (
         <TodayView />
       ) : activeTab === 'drills' ? (
-        <TabPlaceholder
-          icon={Layers}
-          title="Luyện Part"
-          description="Khu vực luyện chuyên sâu từng Part 1–7 theo dạng bẫy và giọng đọc (US / UK / AU / CA) sẽ được kết nối ở Task 8."
-        />
+        <PartDrillsView />
       ) : activeTab === 'exams' ? (
-        <TabPlaceholder
-          icon={ClipboardCheck}
-          title="Thi thử"
-          description="Khu vực Mini-Test 50, Mini-Test 100, Full Mock 200 và đề nạp riêng kèm bấm giờ chuẩn ETS sẽ được kết nối ở Task 8."
-        />
+        <ExamSimulatorView />
       ) : activeTab === 'review' ? (
         <TabPlaceholder
           icon={BookMarked}
