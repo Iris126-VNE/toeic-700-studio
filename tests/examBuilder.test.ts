@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCatalogFullExam,
+  buildCatalogPracticeSession,
   buildCustomPackExam,
   buildDailySprint,
   buildFullMockExam,
   buildMiniTest,
   buildMistakeDrill,
   buildPartDrill,
+  getCatalogTests,
 } from '../src/lib/examBuilder';
 import { ROADMAP_DAYS } from '../src/data/roadmap';
 import type { BuiltSession, CustomPack, MistakeEntry, PartNumber } from '../src/types/toeic';
@@ -169,6 +172,28 @@ describe('examBuilder', () => {
     it('defaults strictListening to false when omitted', () => {
       const session = buildFullMockExam();
       expect(session.strictListening).toBe(false);
+      expect(session.examFormat).toBe('iig-cbt');
+      expect(session.listeningTimeLimitSeconds).toBe(2700);
+      expect(session.readingTimeLimitSeconds).toBe(4500);
+      expect(session.catalogTestId).toBe('ets-2026-full-01');
+    });
+
+    it('configures authentic IIG CBT split timers when examFormat is iig-cbt', () => {
+      const session = buildFullMockExam({ examFormat: 'iig-cbt' });
+      expect(session.examFormat).toBe('iig-cbt');
+      expect(session.strictListening).toBe(true);
+      expect(session.listeningTimeLimitSeconds).toBe(2700);
+      expect(session.readingTimeLimitSeconds).toBe(4500);
+      expect(session.timeLimitSeconds).toBe(7200);
+      expect(session.catalogTestId).toBe('ets-2026-full-01');
+
+      const study4 = buildFullMockExam({ examFormat: 'study4' });
+      expect(study4.examFormat).toBe('study4');
+      expect(study4.strictListening).toBe(false);
+      expect(study4.listeningTimeLimitSeconds).toBeNull();
+      expect(study4.readingTimeLimitSeconds).toBeNull();
+      expect(study4.timeLimitSeconds).toBe(7200);
+      expect(study4.catalogTestId).toBe('ets-2026-full-01');
     });
   });
 
@@ -478,6 +503,244 @@ describe('examBuilder', () => {
 
       const onlyP5 = buildMistakeDrill(mistakes, [customPack], 5);
       expect(onlyP5.questions.map((q) => q.id)).toEqual(['p5_d01']);
+    });
+  });
+
+  describe('getCatalogTests', () => {
+    it('returns 4 built-in catalog items plus custom packs with accurate part counts and traps', () => {
+      const customPack = makeSampleCustomPack(5);
+      const catalog = getCatalogTests([customPack]);
+
+      expect(catalog).toHaveLength(5);
+      expect(catalog.map((t) => t.id)).toEqual([
+        'ets-2026-full-01',
+        'drill-bank-7parts',
+        'mini-test-100',
+        'mini-test-50',
+        'custom:pack-custom-1',
+      ]);
+
+      const sumParts = (counts: Record<PartNumber, number>) =>
+        Object.values(counts).reduce((acc, n) => acc + n, 0);
+
+      const full = catalog[0];
+      expect(full.category).toBe('full-test');
+      expect(full.source).toBe('builtin');
+      expect(full.isMockPool).toBe(true);
+      expect(full.durationMinutes).toBe(120);
+      expect(full.questionCount).toBe(200);
+      expect(sumParts(full.partCounts)).toBe(200);
+      expect(full.tags).toEqual(['#TOEIC', '#ETS2026', '#IIG_CBT']);
+
+      const drill = catalog[1];
+      expect(drill.category).toBe('drill-set');
+      expect(drill.source).toBe('builtin');
+      expect(drill.isMockPool).toBe(false);
+      expect(drill.durationMinutes).toBe(70);
+      expect(drill.questionCount).toBe(119);
+      expect(sumParts(drill.partCounts)).toBe(119);
+      expect(drill.tags).toEqual(['#TOEIC', '#LuyenTungPart', '#KhongLoMock']);
+
+      const mini100 = catalog[2];
+      expect(mini100.category).toBe('mini-test');
+      expect(mini100.durationMinutes).toBe(60);
+      expect(mini100.questionCount).toBe(100);
+      expect(sumParts(mini100.partCounts)).toBe(100);
+      expect(mini100.tags).toEqual(['#TOEIC', '#MiniTest', '#50L50R']);
+
+      const mini50 = catalog[3];
+      expect(mini50.category).toBe('mini-test');
+      expect(mini50.durationMinutes).toBe(30);
+      expect(mini50.questionCount).toBe(50);
+      expect(sumParts(mini50.partCounts)).toBe(50);
+      expect(mini50.tags).toEqual(['#TOEIC', '#MiniTest', '#30Phut']);
+
+      for (const item of catalog.slice(0, 4)) {
+        for (const p of [1, 2, 3, 4, 5, 6, 7] as PartNumber[]) {
+          expect(item.partCounts[p]).toBeGreaterThan(0);
+          expect(item.partTraps[p].length).toBeGreaterThan(0);
+        }
+      }
+
+      const custom = catalog[4];
+      expect(custom.category).toBe('custom');
+      expect(custom.source).toBe('custom');
+      expect(custom.packId).toBe(customPack.id);
+      expect(custom.questionCount).toBe(5);
+      expect(custom.partCounts).toEqual({ 1: 0, 2: 0, 3: 3, 4: 0, 5: 2, 6: 0, 7: 0 });
+      expect(custom.partTraps[3]).toEqual(['paraphrase', 'graphic-link']);
+      expect(custom.partTraps[5]).toEqual(['collocation']);
+      expect(custom.partTraps[1]).toEqual([]);
+    });
+  });
+
+  describe('buildCatalogPracticeSession', () => {
+    it('selects only requested parts from drill-bank-7parts with exact counts, intact Part 7 groups, and custom timer', () => {
+      const timed = buildCatalogPracticeSession({
+        catalogTestId: 'drill-bank-7parts',
+        selectedParts: [7, 2, 5],
+        timeLimitMinutes: 25,
+        immediateFeedback: true,
+      });
+
+      expect(timed.mode).toBe('part-drill');
+      expect(timed.examFormat).toBe('study4');
+      expect(timed.source).toBe('builtin');
+      expect(timed.catalogTestId).toBe('drill-bank-7parts');
+      expect(timed.timeLimitSeconds).toBe(1500);
+      expect(timed.immediateFeedback).toBe(true);
+      expect(timed.questions).toHaveLength(64);
+      expect(countByPart(timed)).toEqual({ 1: 0, 2: 15, 3: 0, 4: 0, 5: 30, 6: 0, 7: 19 });
+      expect(timed.questions.every((q) => q.pool === 'drill')).toBe(true);
+      expect(timed.questions.some((q) => q.pool === 'mock')).toBe(false);
+      assertUniqueQuestions(timed);
+      assertPartOrderNonDecreasing(timed);
+      assertGroupIntegrity(timed);
+
+      const untimed = buildCatalogPracticeSession({
+        catalogTestId: 'drill-bank-7parts',
+        selectedParts: [2, 5, 7],
+        timeLimitMinutes: null,
+        immediateFeedback: false,
+      });
+      expect(untimed.timeLimitSeconds).toBeNull();
+      expect(untimed.immediateFeedback).toBe(false);
+    });
+
+    it('supports trap filtering with group integrity, mini-test subsets, mock pool, and custom packs', () => {
+      const filtered = buildCatalogPracticeSession({
+        catalogTestId: 'drill-bank-7parts',
+        selectedParts: [3, 5],
+        trapType: 'graphic-link',
+        timeLimitMinutes: 10,
+        immediateFeedback: true,
+      });
+      expect(filtered.questions.length).toBeGreaterThanOrEqual(3);
+      expect(filtered.questions.some((q) => q.trapType === 'graphic-link')).toBe(true);
+      expect(filtered.questions.every((q) => q.pool === 'drill')).toBe(true);
+      assertGroupIntegrity(filtered);
+
+      const mini50P1P6 = buildCatalogPracticeSession({
+        catalogTestId: 'mini-test-50',
+        selectedParts: [1, 6],
+        timeLimitMinutes: 15,
+        immediateFeedback: true,
+      });
+      expect(countByPart(mini50P1P6)).toEqual({ 1: 3, 2: 0, 3: 0, 4: 0, 5: 0, 6: 4, 7: 0 });
+      expect(mini50P1P6.questions.every((q) => q.pool === 'drill')).toBe(true);
+      assertGroupIntegrity(mini50P1P6);
+
+      const mockP1 = buildCatalogPracticeSession({
+        catalogTestId: 'ets-2026-full-01',
+        selectedParts: [1],
+        timeLimitMinutes: 5,
+        immediateFeedback: false,
+      });
+      expect(mockP1.questions).toHaveLength(6);
+      expect(mockP1.questions.every((q) => q.pool === 'mock')).toBe(true);
+
+      const customPack = makeSampleCustomPack(5);
+      const customPractice = buildCatalogPracticeSession({
+        catalogTestId: 'custom:pack-custom-1',
+        selectedParts: [3],
+        timeLimitMinutes: 10,
+        immediateFeedback: true,
+        customPacks: [customPack],
+      });
+      expect(customPractice.source).toBe('custom');
+      expect(customPractice.packId).toBe(customPack.id);
+      expect(customPractice.questions).toHaveLength(3);
+      assertGroupIntegrity(customPractice);
+
+      expect(() =>
+        buildCatalogPracticeSession({
+          catalogTestId: 'missing-test-id',
+          selectedParts: [5],
+          timeLimitMinutes: null,
+          immediateFeedback: true,
+        }),
+      ).toThrow();
+    });
+  });
+
+  describe('buildCatalogFullExam', () => {
+    it('builds mini-test-50 and mini-test-100 with authentic IIG CBT split timers', () => {
+      const m50 = buildCatalogFullExam({ catalogTestId: 'mini-test-50', examFormat: 'iig-cbt' });
+      expect(m50.examFormat).toBe('iig-cbt');
+      expect(m50.strictListening).toBe(true);
+      expect(m50.listeningTimeLimitSeconds).toBe(900);
+      expect(m50.readingTimeLimitSeconds).toBe(900);
+      expect(m50.timeLimitSeconds).toBe(1800);
+      expect(m50.catalogTestId).toBe('mini-test-50');
+      expect(m50.questions).toHaveLength(50);
+
+      const m100 = buildCatalogFullExam({ catalogTestId: 'mini-test-100', examFormat: 'iig-cbt' });
+      expect(m100.examFormat).toBe('iig-cbt');
+      expect(m100.strictListening).toBe(true);
+      expect(m100.listeningTimeLimitSeconds).toBe(1800);
+      expect(m100.readingTimeLimitSeconds).toBe(1800);
+      expect(m100.timeLimitSeconds).toBe(3600);
+      expect(m100.catalogTestId).toBe('mini-test-100');
+      expect(m100.questions).toHaveLength(100);
+    });
+
+    it('builds ets-2026-full-01 and drill-bank-7parts full exams for iig-cbt and study4 formats', () => {
+      const full = buildCatalogFullExam({ catalogTestId: 'ets-2026-full-01', examFormat: 'iig-cbt' });
+      expect(full.examFormat).toBe('iig-cbt');
+      expect(full.strictListening).toBe(true);
+      expect(full.listeningTimeLimitSeconds).toBe(2700);
+      expect(full.readingTimeLimitSeconds).toBe(4500);
+      expect(full.timeLimitSeconds).toBe(7200);
+      expect(full.questions).toHaveLength(200);
+
+      const drillCbt = buildCatalogFullExam({ catalogTestId: 'drill-bank-7parts', examFormat: 'iig-cbt' });
+      expect(drillCbt.examFormat).toBe('iig-cbt');
+      expect(drillCbt.strictListening).toBe(true);
+      expect(drillCbt.listeningTimeLimitSeconds).toBe(1920);
+      expect(drillCbt.readingTimeLimitSeconds).toBe(2280);
+      expect(drillCbt.timeLimitSeconds).toBe(4200);
+      expect(drillCbt.catalogTestId).toBe('drill-bank-7parts');
+      expect(drillCbt.immediateFeedback).toBe(false);
+      expect(drillCbt.questions).toHaveLength(119);
+      expect(drillCbt.questions.every((q) => q.pool === 'drill')).toBe(true);
+      assertGroupIntegrity(drillCbt);
+
+      const drillStudy4 = buildCatalogFullExam({ catalogTestId: 'drill-bank-7parts', examFormat: 'study4' });
+      expect(drillStudy4.examFormat).toBe('study4');
+      expect(drillStudy4.strictListening).toBe(false);
+      expect(drillStudy4.listeningTimeLimitSeconds).toBeNull();
+      expect(drillStudy4.readingTimeLimitSeconds).toBeNull();
+      expect(drillStudy4.timeLimitSeconds).toBe(4200);
+    });
+
+    it('splits custom pack timers proportionally when both L and R exist under iig-cbt', () => {
+      const mixedPack = makeSampleCustomPack(5); // 3 Listening + 2 Reading, 300s total
+      const mixed = buildCatalogFullExam({
+        catalogTestId: 'custom:pack-custom-1',
+        examFormat: 'iig-cbt',
+        customPacks: [mixedPack],
+      });
+      expect(mixed.examFormat).toBe('iig-cbt');
+      expect(mixed.strictListening).toBe(true);
+      expect(mixed.catalogTestId).toBe('custom:pack-custom-1');
+      expect(mixed.timeLimitSeconds).toBe(300);
+      expect(mixed.listeningTimeLimitSeconds).toBe(180);
+      expect(mixed.readingTimeLimitSeconds).toBe(120);
+
+      const readingOnlyPack: CustomPack = {
+        ...mixedPack,
+        id: 'pack-reading-only',
+        questions: mixedPack.questions.filter((q) => q.part >= 5),
+        groups: [],
+      };
+      const readingOnly = buildCatalogFullExam({
+        catalogTestId: 'custom:pack-reading-only',
+        examFormat: 'iig-cbt',
+        customPacks: [readingOnlyPack],
+      });
+      expect(readingOnly.listeningTimeLimitSeconds).toBeNull();
+      expect(readingOnly.readingTimeLimitSeconds).toBeNull();
+      expect(readingOnly.timeLimitSeconds).toBe(300);
     });
   });
 });

@@ -122,6 +122,8 @@ export type AttemptAnswer = {
   packId?: string;
 };
 
+export type ExamFormat = 'study4' | 'iig-cbt';
+
 export type AttemptMode =
   | 'daily-sprint'
   | 'part-drill'
@@ -143,6 +145,8 @@ export type AttemptRecord = {
   scaledListening?: number;
   scaledReading?: number;
   scaledTotal?: number;
+  catalogTestId?: string;
+  examFormat?: ExamFormat;
 };
 
 export type MistakeEntry = {
@@ -199,9 +203,28 @@ export type BuiltSession = {
   roadmapDay?: number;
   timeLimitSeconds: number | null;
   strictListening?: boolean;
+  examFormat?: ExamFormat;
+  listeningTimeLimitSeconds?: number | null;
+  readingTimeLimitSeconds?: number | null;
+  catalogTestId?: string;
   immediateFeedback: boolean;
   questions: Question[];
   groupsById: Record<string, QuestionGroup>;
+};
+
+export type CatalogTestSummary = {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: 'full-test' | 'mini-test' | 'drill-set' | 'custom';
+  tags: string[];
+  durationMinutes: number;
+  questionCount: number;
+  partCounts: Record<PartNumber, number>;
+  partTraps: Record<PartNumber, TrapType[]>;
+  source: 'builtin' | 'custom';
+  packId?: string;
+  isMockPool?: boolean;
 };
 
 export type PartStat = {
