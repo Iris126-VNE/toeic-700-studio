@@ -1,0 +1,1947 @@
+{
+  "version": 1,
+  "totalClips": 238,
+  "totalImages": 12,
+  "byPart": {
+    "p1": 12,
+    "p2": 80,
+    "p3": 86,
+    "p4": 60
+  },
+  "byAccent": {
+    "US": 60,
+    "UK": 60,
+    "AU": 64,
+    "CA": 54
+  },
+  "byVoice": {
+    "en-US-AriaNeural": 31,
+    "en-GB-RyanNeural": 30,
+    "en-AU-NatashaNeural": 31,
+    "en-CA-LiamNeural": 29,
+    "en-US-GuyNeural": 29,
+    "en-GB-SoniaNeural": 30,
+    "en-AU-WilliamNeural": 33,
+    "en-CA-ClaraNeural": 25
+  },
+  "imageUrls": [
+    "/images/part1/p1_01.png",
+    "/images/part1/p1_02.png",
+    "/images/part1/p1_03.png",
+    "/images/part1/p1_04.png",
+    "/images/part1/p1_05.png",
+    "/images/part1/p1_06.png",
+    "/images/part1/p1_07.png",
+    "/images/part1/p1_08.png",
+    "/images/part1/p1_09.png",
+    "/images/part1/p1_10.png",
+    "/images/part1/p1_11.png",
+    "/images/part1/p1_12.png"
+  ],
+  "clips": [
+    {
+      "audioUrl": "/audio/p1/p1_d01.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) A woman is putting on a safety helmet. (B) A woman is examining plans laid out on a table. (C) Workers are assembling metal scaffolding behind the table. (D) Some blueprints have been rolled up inside a storage tube.",
+      "part": 1,
+      "sourceId": "p1_d01"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_d02.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) Some office chairs are being moved out of the room. (B) Several laptops are open around the conference table. (C) A presenter is adjusting a wall-mounted display. (D) Chairs have been pushed up neatly around a table.",
+      "part": 1,
+      "sourceId": "p1_d02"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_d03.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) Two people are checking items stacked on pallets. (B) A forklift driver is lifting wooden crates onto a high shelf. (C) Boxes are scattered across the middle of the aisle. (D) A technician is climbing a tall rolling ladder.",
+      "part": 1,
+      "sourceId": "p1_d03"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_d04.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) A customer is paying for a beverage with cash. (B) Several pastries are being placed inside a glass display case. (C) A worker is pouring liquid into a cup behind a counter. (D) Outdoor patio umbrellas have been opened along the sidewalk.",
+      "part": 1,
+      "sourceId": "p1_d04"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_d05.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "(A) Passengers are boarding a train along the platform. (B) A traveler is reading a printed timetable beside a bench. (C) A digital sign is being installed beneath the roof. (D) A commuter is pulling wheeled luggage across the platform.",
+      "part": 1,
+      "sourceId": "p1_d05"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_d06.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "(A) Lampposts line a wooden walkway overlooking the water. (B) People are seated on benches along the shoreline. (C) A small boat is being tied to the railing. (D) Workers are replacing boards on the deck.",
+      "part": 1,
+      "sourceId": "p1_d06"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_m01.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "(A) Some technicians are carrying monitors down a hallway. (B) A row of computer keyboards is stacked on a desk. (C) Two specialists are working near an open equipment rack. (D) A server cabinet is being wheeled through a doorway.",
+      "part": 1,
+      "sourceId": "p1_m01"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_m02.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "(A) A crew is setting up safety cones across the road. (B) Traffic cones have been lined up beside a piece of heavy machinery. (C) An operator is driving an excavator over freshly paved asphalt. (D) Pedestrians are crossing the street at a painted crosswalk.",
+      "part": 1,
+      "sourceId": "p1_m02"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_m03.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) A shopper is pushing a loaded cart toward the checkout. (B) Produce bags are hanging from a ceiling fixture. (C) A clerk is weighing fruit on a digital scale. (D) An employee is arranging fruit inside a wooden bin.",
+      "part": 1,
+      "sourceId": "p1_m03"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_m04.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) A receptionist is wearing a headset behind a curved desk. (B) Guests are unloading suitcases from a luggage cart. (C) Several brochures are being handed out to visitors. (D) A potted plant has been placed on top of the reception counter.",
+      "part": 1,
+      "sourceId": "p1_m04"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_m05.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) Workers are tilting solar panels toward the sun. (B) Several patio umbrellas are closed next to outdoor tables. (C) Employees are eating lunch along the glass railing. (D) Wooden planters are being carried onto the terrace.",
+      "part": 1,
+      "sourceId": "p1_m05"
+    },
+    {
+      "audioUrl": "/audio/p1/p1_m06.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) One of the colleagues is writing notes on a whiteboard. (B) A framed map is being hung on the brick wall. (C) A group is gathered around a model on a worktable. (D) Some rolled drawings are scattered across the floor.",
+      "part": 1,
+      "sourceId": "p1_m06"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d01_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Where should we store the extra ergonomic chairs from the third floor?",
+      "part": 2,
+      "sourceId": "p2_d01"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d01_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) Yes, they are very comfortable to sit in. (B) Facilities is clearing out Room 402 this afternoon. (C) We ordered them from a local supplier.",
+      "part": 2,
+      "sourceId": "p2_d01"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d02_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Didn’t the logistics partner confirm the morning delivery window?",
+      "part": 2,
+      "sourceId": "p2_d02"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d02_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) I’ve been stuck in budget meetings all morning. (B) The morning train is usually crowded. (C) About fifty cartons per shipment.",
+      "part": 2,
+      "sourceId": "p2_d02"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d03_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Who is leading the cloud migration briefing on Thursday?",
+      "part": 2,
+      "sourceId": "p2_d03"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d03_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) In the main auditorium downstairs. (B) No, the migration finished early. (C) Daniel sent out the updated slide deck, so probably him.",
+      "part": 2,
+      "sourceId": "p2_d03"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d04_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "When does the bidding period for the footbridge project close?",
+      "part": 2,
+      "sourceId": "p2_d04"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d04_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) It’s closer to the north entrance. (B) At five o’clock this Friday. (C) Sure, I can bid on it later.",
+      "part": 2,
+      "sourceId": "p2_d04"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d05_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Why was the client kickoff call moved to next Tuesday?",
+      "part": 2,
+      "sourceId": "p2_d05"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d05_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "(A) Check the revised calendar note Elena circulated. (B) Yes, we called them yesterday. (C) Because the office is moving soon.",
+      "part": 2,
+      "sourceId": "p2_d05"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d06_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "How did the new QA checklist work during the site audit?",
+      "part": 2,
+      "sourceId": "p2_d06"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d06_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "(A) She usually works on Saturdays. (B) I’ll cite the regulation in the report. (C) It cut our inspection time nearly in half.",
+      "part": 2,
+      "sourceId": "p2_d06"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d07_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Should we rent a hybrid booth or keep our standard trade-show setup?",
+      "part": 2,
+      "sourceId": "p2_d07"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d07_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "(A) Let’s wait until marketing shares last year’s ROI numbers. (B) Yes, the trade show starts in Chicago. (C) The rental car agency is on Oak Street.",
+      "part": 2,
+      "sourceId": "p2_d07"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d08_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Could you share the revised CAD drawings before I leave for the airport?",
+      "part": 2,
+      "sourceId": "p2_d08"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d08_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "(A) Flight 214 leaves from Gate B. (B) I’ll upload the PDFs to the shared folder right away. (C) No, I haven’t been to that airport.",
+      "part": 2,
+      "sourceId": "p2_d08"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d09_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "How often does the ventilation filter need to be replaced?",
+      "part": 2,
+      "sourceId": "p2_d09"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d09_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) No, it hasn’t been placed there. (B) Yes, every spring. (C) Once every quarter, according to the manual.",
+      "part": 2,
+      "sourceId": "p2_d09"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d10_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Is there an express shuttle between the hotel and the convention center?",
+      "part": 2,
+      "sourceId": "p2_d10"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d10_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) The front desk offers a complimentary pass. (B) I’ll express my concern at the meeting. (C) Last year’s convention was sold out.",
+      "part": 2,
+      "sourceId": "p2_d10"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d11_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "The board wants a shorter executive summary for this proposal.",
+      "part": 2,
+      "sourceId": "p2_d11"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d11_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) I’m bored with that presentation too. (B) I’ll trim it down to two pages tonight. (C) At the wooden conference table.",
+      "part": 2,
+      "sourceId": "p2_d11"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d12_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Which contractor submitted the lowest estimate for the roofing work?",
+      "part": 2,
+      "sourceId": "p2_d12"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d12_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) We haven’t finished comparing the bids yet. (B) On the roof of Building C. (C) Yes, the estimate looks accurate.",
+      "part": 2,
+      "sourceId": "p2_d12"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d13_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "You’ve already renewed our software licenses, haven’t you?",
+      "part": 2,
+      "sourceId": "p2_d13"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d13_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "(A) The renewal notice is still awaiting finance’s sign-off. (B) My driver’s license expires in June. (C) No, it’s quite soft.",
+      "part": 2,
+      "sourceId": "p2_d13"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d14_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "What time should I arrive at the warehouse for the safety orientation?",
+      "part": 2,
+      "sourceId": "p2_d14"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d14_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "(A) Yes, everyone wears reflective vests. (B) About twenty minutes before nine. (C) Near the loading dock entrance.",
+      "part": 2,
+      "sourceId": "p2_d14"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d15_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Would you like to join us for the lunch-and-learn session on AI tools?",
+      "part": 2,
+      "sourceId": "p2_d15"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_d15_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "(A) The toolbox is on the bottom shelf. (B) We had lunch at noon yesterday. (C) I’d love to, though I have to step out early.",
+      "part": 2,
+      "sourceId": "p2_d15"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m01_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "How long will the elevator maintenance take today?",
+      "part": 2,
+      "sourceId": "p2_m01"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m01_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "(A) By taking the stairs near Reception. (B) Around three hours, if parts arrive on time. (C) Yes, it stopped on the sixth floor.",
+      "part": 2,
+      "sourceId": "p2_m01"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m02_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Has the marketing team picked a venue for the product launch?",
+      "part": 2,
+      "sourceId": "p2_m02"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m02_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) He picked up the package earlier. (B) It launches on the first of October. (C) They’re still touring two waterfront galleries.",
+      "part": 2,
+      "sourceId": "p2_m02"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m03_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Where can visitors get a temporary parking permit?",
+      "part": 2,
+      "sourceId": "p2_m03"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m03_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) No, the lot isn’t full yet. (B) Only for two hours at a time. (C) Ask the security officer at the main gate.",
+      "part": 2,
+      "sourceId": "p2_m03"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m04_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Why don’t we split the keynote presentation between two speakers?",
+      "part": 2,
+      "sourceId": "p2_m04"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m04_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) Because the microphone wasn’t working. (B) Actually, that would keep the audience more engaged. (C) The speakers are packed in the van.",
+      "part": 2,
+      "sourceId": "p2_m04"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m05_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Do I need to submit receipts for meals under twenty dollars?",
+      "part": 2,
+      "sourceId": "p2_m05"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m05_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) The catering menu offers vegetarian dishes. (B) Accounting keeps track of every single expense. (C) We met under the lobby awning.",
+      "part": 2,
+      "sourceId": "p2_m05"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m06_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Whose badge was left on the front reception desk?",
+      "part": 2,
+      "sourceId": "p2_m06"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m06_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "(A) I believe it belongs to our visiting auditor. (B) No, she arrived at nine sharp. (C) Take the elevator on your left.",
+      "part": 2,
+      "sourceId": "p2_m06"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m07_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "We’re running low on toner cartridges for the second-floor printer.",
+      "part": 2,
+      "sourceId": "p2_m07"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m07_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "(A) The meeting runs until four o’clock. (B) I finished printing my boarding pass. (C) I’ll add a replacement pack to today’s supply order.",
+      "part": 2,
+      "sourceId": "p2_m07"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m08_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Who should approve the overtime hours for the weekend bridge survey?",
+      "part": 2,
+      "sourceId": "p2_m08"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m08_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "(A) Over twenty engineers attended. (B) Check with Hannah, the regional director. (C) We surveyed fifty customers online.",
+      "part": 2,
+      "sourceId": "p2_m08"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m09_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Did you receive the updated bill of quantities from the estimator?",
+      "part": 2,
+      "sourceId": "p2_m09"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m09_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "(A) The new building opens next spring. (B) Yes, it’s on my desk waiting for review. (C) Please update your password monthly.",
+      "part": 2,
+      "sourceId": "p2_m09"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m10_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "When will the acoustic panels be installed in Studio B?",
+      "part": 2,
+      "sourceId": "p2_m10"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m10_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) About twelve square meters of foam. (B) Yes, the studio gets quite noisy. (C) It depends on when the paint finishes drying.",
+      "part": 2,
+      "sourceId": "p2_m10"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m11_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Is the afternoon workshop being held in person or online?",
+      "part": 2,
+      "sourceId": "p2_m11"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m11_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) Yes, everyone should attend. (B) The shop closes at six o’clock. (C) It’s hybrid, so join whichever way works best.",
+      "part": 2,
+      "sourceId": "p2_m11"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m12_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "What’s the quickest way to reach the regional rail terminal from here?",
+      "part": 2,
+      "sourceId": "p2_m12"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m12_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) Hop on Bus 14 right outside the plaza. (B) We reached our sales target last quarter. (C) No, it’s quite far away.",
+      "part": 2,
+      "sourceId": "p2_m12"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m13_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Aren’t the lab instruments supposed to be calibrated every six months?",
+      "part": 2,
+      "sourceId": "p2_m13"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m13_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) They’re sending a technician over on Monday. (B) I play two musical instruments. (C) Six months ago in Singapore.",
+      "part": 2,
+      "sourceId": "p2_m13"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m14_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Why did the procurement team reject the first vendor’s contract?",
+      "part": 2,
+      "sourceId": "p2_m14"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m14_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "(A) You can contact them by email. (B) I’m sure they’ll accept your gift. (C) The warranty terms didn’t meet our policy.",
+      "part": 2,
+      "sourceId": "p2_m14"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m15_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "I can’t seem to connect my laptop to the conference room projector.",
+      "part": 2,
+      "sourceId": "p2_m15"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m15_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "(A) The project deadline is next week. (B) Try the spare HDMI adapter inside the drawer. (C) Yes, the conference runs for three days.",
+      "part": 2,
+      "sourceId": "p2_m15"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m16_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "How many candidates are scheduled for final interviews this week?",
+      "part": 2,
+      "sourceId": "p2_m16"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m16_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "(A) Three on Wednesday and two on Friday. (B) Yes, the position is still open. (C) The final report looks promising.",
+      "part": 2,
+      "sourceId": "p2_m16"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m17_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Should I reserve a private dining room for the delegation from Osaka?",
+      "part": 2,
+      "sourceId": "p2_m17"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m17_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "(A) We have plenty of conference rooms available. (B) No, my dinner was delicious. (C) They prefer informal bistros near the bay.",
+      "part": 2,
+      "sourceId": "p2_m17"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m18_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "The courier dropped off these waterproof sample folders for you.",
+      "part": 2,
+      "sourceId": "p2_m18"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m18_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "(A) Our sales dropped slightly in May. (B) Thanks—please leave them by my inbox tray. (C) I’ll proofread the draft tomorrow.",
+      "part": 2,
+      "sourceId": "p2_m18"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m19_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Where is the spare backup generator stored during storms?",
+      "part": 2,
+      "sourceId": "p2_m19"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m19_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "(A) Yes, the storm passed quickly. (B) Ask Mateo—he reorganized the basement last week. (C) It generates enough power for two wings.",
+      "part": 2,
+      "sourceId": "p2_m19"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m20_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Didn’t HR send out the updated remote-work guidelines last Friday?",
+      "part": 2,
+      "sourceId": "p2_m20"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m20_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "(A) At the downtown branch. (B) The TV remote needs new batteries. (C) We haven’t gotten any memo since Tuesday.",
+      "part": 2,
+      "sourceId": "p2_m20"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m21_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Will you be attending the supply-chain summit in Toronto or watching the stream?",
+      "part": 2,
+      "sourceId": "p2_m21"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m21_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "(A) Actually, my travel budget was just frozen. (B) A small stream runs behind the park. (C) Yes, I attend every year.",
+      "part": 2,
+      "sourceId": "p2_m21"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m22_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "How do I request a replacement access card for the garage?",
+      "part": 2,
+      "sourceId": "p2_m22"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m22_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "(A) The car repair shop is closed today. (B) No, I parked on the street. (C) Fill out the quick form on the staff portal.",
+      "part": 2,
+      "sourceId": "p2_m22"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m23_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "When does your lease on the downtown showroom expire?",
+      "part": 2,
+      "sourceId": "p2_m23"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m23_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "(A) We just signed a two-year extension last month. (B) Yes, the showroom has large windows. (C) At least fifteen new clients.",
+      "part": 2,
+      "sourceId": "p2_m23"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m24_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Could you take notes while I demo the new billing dashboard?",
+      "part": 2,
+      "sourceId": "p2_m24"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m24_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "(A) The bill came to eighty dollars. (B) That demo unit isn’t for sale. (C) Of course—let me open a shared document.",
+      "part": 2,
+      "sourceId": "p2_m24"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m25_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "What caused the slowdown in our automated packaging line?",
+      "part": 2,
+      "sourceId": "p2_m25"
+    },
+    {
+      "audioUrl": "/audio/p2/p2_m25_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "(A) Because of a faulty sensor near the conveyor belt. (B) Please line up along the yellow tape. (C) Yes, the packages arrived intact.",
+      "part": 2,
+      "sourceId": "p2_m25"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg01_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Hi Marcus, did you see the email saying our floor switches to hot-desking next Monday? I usually leave reference binders at my cubicle.",
+      "part": 3,
+      "sourceId": "p3_dg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg01_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "I did, and honestly the reservation app barely works on my phone when the office is busy. Still, facilities is installing tall lockers near the elevators tomorrow.",
+      "part": 3,
+      "sourceId": "p3_dg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg01_t2.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "That helps with the binders at least. Have they explained how far ahead we can book a workstation?",
+      "part": 3,
+      "sourceId": "p3_dg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg01_t3.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Up to five business days in advance, though corner monitors go fast. I’m going to test the booking portal right after lunch and send our team a quick screenshot guide.",
+      "part": 3,
+      "sourceId": "p3_dg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg02_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Thanks for joining the briefing, everyone. Heavy rain is forecast before noon on Thursday, so the drone crew cannot fly near the suspension cables.",
+      "part": 3,
+      "sourceId": "p3_dg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg02_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "In that case, my inspection group should move off the morning slot and swap into the afternoon window instead.",
+      "part": 3,
+      "sourceId": "p3_dg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg02_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Fine by me—my crew does the visual check on the expansion joint, and we can handle that under light drizzle earlier in the day.",
+      "part": 3,
+      "sourceId": "p3_dg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg02_t3.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Great, I’ll revise the shared schedule right now. Liam, please alert the traffic-control supervisor about closing the outer lane at nine forty-five instead of two.",
+      "part": 3,
+      "sourceId": "p3_dg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg02_t4.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Will do. I’ll call traffic control as soon as we wrap up here.",
+      "part": 3,
+      "sourceId": "p3_dg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg03_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Claire, we’re finalizing our booth registration for GreenTech Expo today. Five engineers are flying out, plus our sales manager needs a pass.",
+      "part": 3,
+      "sourceId": "p3_dg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg03_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Right, six staff members in total. We don’t need a massive pavilion since we’re only bringing two portable demo screens this year.",
+      "part": 3,
+      "sourceId": "p3_dg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg03_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Good point. Paying extra for individual passes on a smaller package ends up costing almost the same, so let’s grab the one that already covers everyone.",
+      "part": 3,
+      "sourceId": "p3_dg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg03_t3.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Agreed. Remember to tick the add-on box for dedicated power outlets too—our hardware won’t run off batteries for eight hours.",
+      "part": 3,
+      "sourceId": "p3_dg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg04_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Nadia, Unit 3 in the refrigerated depot triggered a temperature warning twenty minutes ago. It’s up by four degrees.",
+      "part": 3,
+      "sourceId": "p3_dg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg04_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Oh no, we just unloaded a batch of perishable dairy pallets there this morning. Wait—is the rolling door sensor showing open?",
+      "part": 3,
+      "sourceId": "p3_dg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg04_t2.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "No, the door’s sealed tight. I called our regular HVAC contractor, and he’s booked until Friday.",
+      "part": 3,
+      "sourceId": "p3_dg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg04_t3.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Friday won’t cut it—not with two tons of yogurt sitting inside.",
+      "part": 3,
+      "sourceId": "p3_dg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg04_t4.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Understood. Let’s transfer those crates into Unit 1 right now; it has plenty of spare rack space, and I’ll phone our emergency backup technician.",
+      "part": 3,
+      "sourceId": "p3_dg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg05_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Let’s double-check Thursday’s layout for the partner reception. Caterers asked whether we want the hot appetizer stations in the middle of the hall.",
+      "part": 3,
+      "sourceId": "p3_dg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg05_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Yes, central access prevents queues near the lifts. Wait—the forecast shows chilly wind around dusk, so keeping guests solely on the balcony might be risky.",
+      "part": 3,
+      "sourceId": "p3_dg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg05_t2.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Good catch. I’ll ask the venue coordinator to place two standing heaters outside and shift the extra high-top tables indoors near the stage.",
+      "part": 3,
+      "sourceId": "p3_dg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg05_t3.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Perfect. Also, make sure the signage directs VIP speakers straight to the alcove right as they step out of the elevator.",
+      "part": 3,
+      "sourceId": "p3_dg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg06_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Owen, the sales team was supposed to start practicing on the new CRM platform this Wednesday, wasn’t it?",
+      "part": 3,
+      "sourceId": "p3_dg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg06_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "It was, yes. Unfortunately, IT discovered that our archived client histories didn’t migrate cleanly—several phone numbers lost their country codes.",
+      "part": 3,
+      "sourceId": "p3_dg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg06_t2.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "I was worried about something like that. Our account managers already blocked two hours on Wednesday afternoon.",
+      "part": 3,
+      "sourceId": "p3_dg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg06_t3.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "No need to leave that calendar slot empty.",
+      "part": 3,
+      "sourceId": "p3_dg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_dg06_t4.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Smart idea—we can run a quick workshop on the revised quarterly discount rules instead, and push the software lab to next Monday.",
+      "part": 3,
+      "sourceId": "p3_dg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg01_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Tessa, look at the quarterly chart for our mobile loyalty app. Growth jumped massively when we ran the beverage giveaway, then barely budged after that.",
+      "part": 3,
+      "sourceId": "p3_mg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg01_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "True, only three thousand new active users in the final quarter. Cashiers told me shoppers hesitate to download an app while waiting in a long queue.",
+      "part": 3,
+      "sourceId": "p3_mg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg01_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Makes sense. Printing large QR posters beside the entrance and inside shopping baskets lets people scan before reaching the register.",
+      "part": 3,
+      "sourceId": "p3_mg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg01_t3.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Love that—and let’s pair it with a small instant discount on their first mobile receipt to spark momentum again.",
+      "part": 3,
+      "sourceId": "p3_mg01"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg02_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Ben, the city reviewer just emailed comments on our pedestrian overpass drawings. They want wider handrails and tactile paving strips added at both landings.",
+      "part": 3,
+      "sourceId": "p3_mg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg02_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Those accessibility updates are straightforward to model, though we’ll have to recalculate the steel weight slightly.",
+      "part": 3,
+      "sourceId": "p3_mg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg02_t2.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Do you think we can resubmit before Friday’s permit committee meeting?",
+      "part": 3,
+      "sourceId": "p3_mg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg02_t3.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "I haven’t slept past midnight in three days clearing the drainage package.",
+      "part": 3,
+      "sourceId": "p3_mg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg02_t4.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Fair enough—I’ll pull Priya onto the detailing sheets this afternoon so you only have to check and stamp the final set.",
+      "part": 3,
+      "sourceId": "p3_mg02"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg03_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Good morning, I’m checking the setup in Ballroom B for the pharmaceutical keynote. We ordered two wireless lapel microphones, right?",
+      "part": 3,
+      "sourceId": "p3_mg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg03_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Yes, two lapels plus one handheld mic for the Q-and-A session. My technician just tested the audio mixer five minutes ago.",
+      "part": 3,
+      "sourceId": "p3_mg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg03_t2.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Wait—our opening panelist just called from the taxi. She has two guest directors joining her onstage unexpectedly, so we’ll need extra wireless mics.",
+      "part": 3,
+      "sourceId": "p3_mg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg03_t3.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Let me grab two more receivers from our storeroom upstairs. I’ll also bring two additional armchairs so everyone fits onstage comfortably.",
+      "part": 3,
+      "sourceId": "p3_mg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg03_t4.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Thank you so much—just add the equipment charge to our master event invoice.",
+      "part": 3,
+      "sourceId": "p3_mg03"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg04_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Simon, we need to dispatch six crates of lighting fixtures to Manchester before the showroom reopens in three days.",
+      "part": 3,
+      "sourceId": "p3_mg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg04_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Hmm, the cheapest carrier won’t arrive in time. Look at the three-day option—once you add that fuel fee, it’s only five pounds cheaper than the two-day carrier.",
+      "part": 3,
+      "sourceId": "p3_mg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg04_t2.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Definitely not worth risking a delay to save five pounds! Plus an extra day gives the electricians breathing room to mount everything.",
+      "part": 3,
+      "sourceId": "p3_mg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg04_t3.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "I’ll book the pickup slot with them now and email the tracking reference to the store manager.",
+      "part": 3,
+      "sourceId": "p3_mg04"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg05_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Priya, the concrete compression tester is giving slightly erratic readings on our morning cylinders. Have we had it inspected lately?",
+      "part": 3,
+      "sourceId": "p3_mg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg05_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "It’s actually due for annual certification next month, so we might as well bring the technician in early. Wait—are the highway samples urgent?",
+      "part": 3,
+      "sourceId": "p3_mg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg05_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Very. The contractor starts pouring deck panels next Tuesday, and they need seven-day strength results on file.",
+      "part": 3,
+      "sourceId": "p3_mg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg05_t3.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Well, our partner lab in Geelong owes us a favor.",
+      "part": 3,
+      "sourceId": "p3_mg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg05_t4.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Brilliant—I’ll pack the labeled cylinders into the insulated crate and drive them down before lunch.",
+      "part": 3,
+      "sourceId": "p3_mg05"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg06_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Excuse me, I’m visiting for the robotics demo. Where do I catch the shuttle if I want to end up at the R&D labs?",
+      "part": 3,
+      "sourceId": "p3_mg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg06_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Right outside those sliding doors. Normally it takes you past Building A, but road paving closed the inner turnaround near the lobby this morning.",
+      "part": 3,
+      "sourceId": "p3_mg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg06_t2.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Oh, good to know! So it goes straight from here to my stop?",
+      "part": 3,
+      "sourceId": "p3_mg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg06_t3.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Exactly—actually quicker for you! Just look for the blue electric bus marked Loop B, and remember to show the driver your visitor QR pass.",
+      "part": 3,
+      "sourceId": "p3_mg06"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg07_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Rachel, we only have twelve people registered for Friday’s ergonomics seminar so far, and the presenter’s fee covers up to forty.",
+      "part": 3,
+      "sourceId": "p3_mg07"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg07_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "I bet half the staff missed the announcement because it was buried inside Monday’s long HR newsletter.",
+      "part": 3,
+      "sourceId": "p3_mg07"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg07_t2.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Should we cancel and reschedule it for next month?",
+      "part": 3,
+      "sourceId": "p3_mg07"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg07_t3.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "The deposit is nonrefundable, remember.",
+      "part": 3,
+      "sourceId": "p3_mg07"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg07_t4.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Right—let’s post a short reminder in the company chat channel and ask team leads to mention it during morning stand-ups.",
+      "part": 3,
+      "sourceId": "p3_mg07"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg08_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Morning both. Our rooftop mechanical contractor just rang to say their flatbed lorry got delayed at the port, so they’ll arrive about two hours late tomorrow.",
+      "part": 3,
+      "sourceId": "p3_mg08"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg08_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "That affects the midday lift slot for the cooling units. Could my steel crew swap afternoon decking into that open window?",
+      "part": 3,
+      "sourceId": "p3_mg08"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg08_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Works well from a wind-safety view too—the forecast warns of stronger gusts after three o’clock, so hoisting heavy steel earlier is safer.",
+      "part": 3,
+      "sourceId": "p3_mg08"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg08_t3.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Splendid. I’ll update the crane whiteboard and confirm with the rigger before he goes off shift.",
+      "part": 3,
+      "sourceId": "p3_mg08"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg09_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Kieran, the external cybersecurity auditors sent their checklist ahead of next Tuesday’s review. Everything looks fine except multi-factor authentication logs.",
+      "part": 3,
+      "sourceId": "p3_mg09"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg09_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Wait—we enforced two-step verification across every remote account back in January. What’s missing?",
+      "part": 3,
+      "sourceId": "p3_mg09"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg09_t2.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "They want twelve months of exported sign-in records, and the automated archive only started in March.",
+      "part": 3,
+      "sourceId": "p3_mg09"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg09_t3.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Let’s hope the legacy backup tape isn’t buried in storage.",
+      "part": 3,
+      "sourceId": "p3_mg09"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg09_t4.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "I already submitted an urgent ticket to the database admin so she can pull the older CSV files by tomorrow morning.",
+      "part": 3,
+      "sourceId": "p3_mg09"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg10_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Sofia, the electricians finished rewiring the display ceiling in the front showroom, except three track fixtures are flickering.",
+      "part": 3,
+      "sourceId": "p3_mg10"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg10_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "We have VIP buyers touring the space at ten tomorrow morning. Can they replace those fixtures tonight?",
+      "part": 3,
+      "sourceId": "p3_mg10"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg10_t2.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "I just checked with the supplier—replacement LED drivers are out of stock until Thursday, though we have warm-white spotlights in the side gallery.",
+      "part": 3,
+      "sourceId": "p3_mg10"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg10_t3.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Okay, let’s temporarily swap the faulty units with those gallery lamps tonight, then put a rope around the storage corner so guests don’t wander in.",
+      "part": 3,
+      "sourceId": "p3_mg10"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg10_t4.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Great workaround. I’ll ask housekeeping to dust the display shelves early before the tour.",
+      "part": 3,
+      "sourceId": "p3_mg10"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg11_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "David, overall our third-quarter travel total stayed right around twenty-eight thousand dollars, nearly matching our forecast—yet finance still flagged one line.",
+      "part": 3,
+      "sourceId": "p3_mg11"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg11_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Yeah, I noticed that too. Last-minute site visits spiked the ticket prices way above our target, even though we saved on lodging and local transit.",
+      "part": 3,
+      "sourceId": "p3_mg11"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg11_t2.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Starting next month, finance wants travelers to book flights at least fourteen days ahead—or get director sign-off for emergency trips.",
+      "part": 3,
+      "sourceId": "p3_mg11"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg11_t3.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Makes total sense. I’ll mention the two-week booking rule during Friday’s operations call.",
+      "part": 3,
+      "sourceId": "p3_mg11"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg12_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Hello, this is Greenbridge Printworks calling about your order for five hundred glossy brochures. Our color proof revealed a typo on the back contact page.",
+      "part": 3,
+      "sourceId": "p3_mg12"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg12_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Oh thank goodness you caught that! What’s misspelled?",
+      "part": 3,
+      "sourceId": "p3_mg12"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg12_t2.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "The domain name drops an \"e\" in \"engineering.\" If you upload a corrected file before four o’clock, we can still finish cutting by Friday afternoon.",
+      "part": 3,
+      "sourceId": "p3_mg12"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg12_t3.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Our trade fair starts Saturday at dawn, so Friday afternoon is cutting it awfully fine.",
+      "part": 3,
+      "sourceId": "p3_mg12"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg12_t4.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Tell you what—I’ll put your job on the overnight express press at no extra fee if you send the artwork within the hour.",
+      "part": 3,
+      "sourceId": "p3_mg12"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg13_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Hi Noah, since I’m moving to our permanent hybrid contract next month, can I still claim the home-office equipment allowance?",
+      "part": 3,
+      "sourceId": "p3_mg13"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg13_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Absolutely. Employees working remotely at least two days a week qualify for up to six hundred dollars toward chairs, monitors, or ergonomic accessories.",
+      "part": 3,
+      "sourceId": "p3_mg13"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg13_t2.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Great, I’d like a curved monitor and a desk lamp. Should I buy them first and submit the invoice?",
+      "part": 3,
+      "sourceId": "p3_mg13"
+    },
+    {
+      "audioUrl": "/audio/p3/p3_mg13_t3.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Not quite—get pre-approval from IT first to make sure the monitor matches our dock connectors, then upload the itemized receipt after purchasing.",
+      "part": 3,
+      "sourceId": "p3_mg13"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg01_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "May I have your attention, please? Due to routine signal testing along the east corridor, the two-forty express service bound for the airport has been reassigned.",
+      "part": 4,
+      "sourceId": "p4_dg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg01_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Passengers holding tickets for that departure should proceed down the central escalators to Platform 5, located directly beside the bike lockers.",
+      "part": 4,
+      "sourceId": "p4_dg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg01_t2.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Departure timing remains unchanged, and our digital boards will refresh within two minutes.",
+      "part": 4,
+      "sourceId": "p4_dg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg01_t3.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Travelers needing wheelchair boarding assistance are invited to speak with a uniformed agent near the north elevator.",
+      "part": 4,
+      "sourceId": "p4_dg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg02_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Hi Viet, this is Graham Brooks from Pennine Civil Consultants calling about tomorrow morning’s drainage walkthrough along Riverside Park.",
+      "part": 4,
+      "sourceId": "p4_dg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg02_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Security just notified me that the main contractor gate will stay padlocked until eight-thirty while resurfacing finishes nearby.",
+      "part": 4,
+      "sourceId": "p4_dg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg02_t2.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Our original plan of rolling straight in at eight isn’t going to fly.",
+      "part": 4,
+      "sourceId": "p4_dg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg02_t3.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Instead, please park outside the community sports hall on Mill Road and bring your safety vest—I’ll meet you by the pedestrian turnstile at eight-fifteen and sign us both in.",
+      "part": 4,
+      "sourceId": "p4_dg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg03_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Good morning, team. Let’s take a quick look at last quarter’s electricity chart before we set our sustainability goals for next year.",
+      "part": 4,
+      "sourceId": "p4_dg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg03_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Three sections of our campus actually came in below our consumption target thanks to the automatic window blinds and LED retrofits installed in April.",
+      "part": 4,
+      "sourceId": "p4_dg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg03_t2.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "However, one wing spiked thirteen megawatt-hours above its goal after several motion sensors stopped dimming empty conference rooms overnight.",
+      "part": 4,
+      "sourceId": "p4_dg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg03_t3.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Facilities is replacing those switches this weekend, and floor wardens will complete a quick Friday evening walkthrough checklist starting tomorrow.",
+      "part": 4,
+      "sourceId": "p4_dg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg04_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Welcome back to Freight Forward Weekly. Our lead story focuses on why mid-sized retailers are shifting away from single mega-warehouses.",
+      "part": 4,
+      "sourceId": "p4_dg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg04_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Over the past eighteen months, severe winter storms shut down interstate corridors three times, stranding holiday inventory days away from shoppers.",
+      "part": 4,
+      "sourceId": "p4_dg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg04_t2.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Putting every egg in one giant coastal hub simply doesn’t pay off anymore.",
+      "part": 4,
+      "sourceId": "p4_dg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg04_t3.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Coming up right after the break, logistics director Anita Verma joins us to share how her company launched three smaller regional depots while cutting fuel expenses.",
+      "part": 4,
+      "sourceId": "p4_dg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg05_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Attention all evening retail associates: this is a quick reminder that our store locks its doors promptly at eight o’clock tonight instead of nine.",
+      "part": 4,
+      "sourceId": "p4_dg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg05_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Headquarters needs an exact count of winter jackets and footwear before the seasonal clearance campaign goes live online at midnight.",
+      "part": 4,
+      "sourceId": "p4_dg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg05_t2.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Please restock any items left inside the fitting rooms, then pick up a wireless barcode scanner from the back desk.",
+      "part": 4,
+      "sourceId": "p4_dg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_dg05_t3.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Dinner sandwiches and cold drinks will be laid out in the staff lounge once cash registers are balanced.",
+      "part": 4,
+      "sourceId": "p4_dg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg01_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Good morning, delegates, and welcome to the twelfth annual Civic Design Summit here in Birmingham.",
+      "part": 4,
+      "sourceId": "p4_mg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg01_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Due to overwhelming interest in our morning hands-on digital modeling clinic, facilities has switched that workshop from its original east room into the larger north hall.",
+      "part": 4,
+      "sourceId": "p4_mg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg01_t2.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Please make sure your portable computers are fully charged before heading upstairs, as power strips are limited.",
+      "part": 4,
+      "sourceId": "p4_mg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg01_t3.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Following the ten-thirty break, keynote slides and attendee certificates will be accessible through the QR badge printed on your lanyard.",
+      "part": 4,
+      "sourceId": "p4_mg01"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg02_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Hi everyone, this is Darren from Infrastructure IT leaving a quick heads-up regarding Saturday’s planned firewall upgrade.",
+      "part": 4,
+      "sourceId": "p4_mg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg02_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Between six and ten in the morning, remote VPN connections and shared network drives will be completely unreachable.",
+      "part": 4,
+      "sourceId": "p4_mg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg02_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "You’ll want to pull down any spreadsheets you plan to edit on Friday afternoon.",
+      "part": 4,
+      "sourceId": "p4_mg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg02_t3.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Cloud email will stay online throughout the window, and I’ll post an all-clear banner on the company status page once testing wraps up.",
+      "part": 4,
+      "sourceId": "p4_mg02"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg03_t0.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Welcome to Kestrel Precision Manufacturing. Before we step beyond the yellow floor line, please review the zone table mounted beside this door.",
+      "part": 4,
+      "sourceId": "p4_mg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg03_t1.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Today’s tour group includes twelve visitors, so we’ll skip the restricted spray-coating room entirely and start along the quiet boxing conveyor.",
+      "part": 4,
+      "sourceId": "p4_mg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg03_t2.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Next we’ll enter our automated milling hall, where background noise exceeds eighty-five decibels—please remember to silence your cameras and collect foam hearing protection from the basket.",
+      "part": 4,
+      "sourceId": "p4_mg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg03_t3.mp3",
+      "voice": "en-CA-ClaraNeural",
+      "accent": "CA",
+      "text": "Once we finish inside, everyone is welcome to ask engineering questions over refreshments in the lobby atrium.",
+      "part": 4,
+      "sourceId": "p4_mg03"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg04_t0.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Hello from Seattle, and thank you for tuning in to today’s live demonstration of GridSense 3.0, our updated solar monitoring dashboard.",
+      "part": 4,
+      "sourceId": "p4_mg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg04_t1.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Over the past year, commercial property managers repeatedly asked us to cut down the hours spent exporting monthly utility reports manually.",
+      "part": 4,
+      "sourceId": "p4_mg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg04_t2.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "With this release, those Monday-morning spreadsheet marathons are officially history.",
+      "part": 4,
+      "sourceId": "p4_mg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg04_t3.mp3",
+      "voice": "en-US-AriaNeural",
+      "accent": "US",
+      "text": "Before I hand the screen over to our lead developer, feel free to drop your technical questions inside the live chat box—we’ll answer them during the final fifteen minutes.",
+      "part": 4,
+      "sourceId": "p4_mg04"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg05_t0.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Good morning, guests staying with us for the Maritime Technology Forum. This is a quick courtesy message regarding departing transport.",
+      "part": 4,
+      "sourceId": "p4_mg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg05_t1.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Please notice that our nine-o’clock van is already completely booked, so guests heading to Terminal 2 should reserve a seat on an extra ten-thirty minibus instead.",
+      "part": 4,
+      "sourceId": "p4_mg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg05_t2.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Alternatively, those traveling lightly may still walk onto the seven-thirty rail coach with no prior booking needed.",
+      "part": 4,
+      "sourceId": "p4_mg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg05_t3.mp3",
+      "voice": "en-GB-RyanNeural",
+      "accent": "UK",
+      "text": "Kindly drop off plastic room keys in the express check-out box beside the bell desk before boarding.",
+      "part": 4,
+      "sourceId": "p4_mg05"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg06_t0.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "You’re listening to MetroDrive Traffic on 98.4 FM. Commuters approaching the Westgate Expressway should expect twenty-minute delays near Exit 7.",
+      "part": 4,
+      "sourceId": "p4_mg06"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg06_t1.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "An overnight guardrail repair crew is still clearing equipment from the two outer southbound lanes following earlier drizzle.",
+      "part": 4,
+      "sourceId": "p4_mg06"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg06_t2.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Motorists headed toward the industrial port can bypass the bottleneck by exiting early onto Bayside Avenue and following the signed detour.",
+      "part": 4,
+      "sourceId": "p4_mg06"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg06_t3.mp3",
+      "voice": "en-AU-NatashaNeural",
+      "accent": "AU",
+      "text": "Engineers estimate all southbound lanes will reopen before nine-thirty—we’ll return with another live update in ten minutes.",
+      "part": 4,
+      "sourceId": "p4_mg06"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg07_t0.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Welcome aboard, everyone! Today marks your first week with Northstar Analytics, and our goal is to get you comfortable with our tools without overwhelming you.",
+      "part": 4,
+      "sourceId": "p4_mg07"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg07_t1.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Right after this session, IT will hand out your encrypted laptops and guide you through activating two-factor sign-in.",
+      "part": 4,
+      "sourceId": "p4_mg07"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg07_t2.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Don’t worry about memorizing every acronym in the handbook before lunch.",
+      "part": 4,
+      "sourceId": "p4_mg07"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg07_t3.mp3",
+      "voice": "en-CA-LiamNeural",
+      "accent": "CA",
+      "text": "Each of you has been paired with a senior mentor who will review your first sample client dashboard with you on Friday morning.",
+      "part": 4,
+      "sourceId": "p4_mg07"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg08_t0.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Thank you for attending tonight’s town hall regarding the upcoming modernization of our Central Public Library.",
+      "part": 4,
+      "sourceId": "p4_mg08"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg08_t1.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Thanks to a two-million-dollar city grant, we can finally address structural priorities that have been delayed for nearly a decade.",
+      "part": 4,
+      "sourceId": "p4_mg08"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg08_t2.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "As shown on the screen, our largest share covers weatherproofing the building envelope, while a quarter funds soundproof workspaces for remote workers and students.",
+      "part": 4,
+      "sourceId": "p4_mg08"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg08_t3.mp3",
+      "voice": "en-US-GuyNeural",
+      "accent": "US",
+      "text": "Construction begins in June; during the three-month closure, residents may pick up reserved books at our temporary kiosk inside City Hall Plaza.",
+      "part": 4,
+      "sourceId": "p4_mg08"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg09_t0.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Hello Ms. Patel, this is Claire calling from Exhibition Freight Services regarding your banner stands bound for the London Construction Expo.",
+      "part": 4,
+      "sourceId": "p4_mg09"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg09_t1.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "All three wooden crates cleared customs this morning, though the pallet manifest lists Hall C instead of Hall B where your booth is registered.",
+      "part": 4,
+      "sourceId": "p4_mg09"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg09_t2.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "We definitely don’t want your display sitting across the entire complex tomorrow morning.",
+      "part": 4,
+      "sourceId": "p4_mg09"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg09_t3.mp3",
+      "voice": "en-GB-SoniaNeural",
+      "accent": "UK",
+      "text": "Please call me back on extension 419 before five o’clock today with your confirmed stand number so we can reroute the forklift crew.",
+      "part": 4,
+      "sourceId": "p4_mg09"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg10_t0.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Ladies and gentlemen, it is my honor to present this year’s Urban Resilience Prize to a visionary structural designer.",
+      "part": 4,
+      "sourceId": "p4_mg10"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg10_t1.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Over the past decade, Dr. Maya Chen redesigned four coastal ferry terminals using recycled steel and raised flood-resistant foundations.",
+      "part": 4,
+      "sourceId": "p4_mg10"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg10_t2.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Her most celebrated achievement cut construction waste by thirty-eight percent while keeping commuter boats running throughout every phase of renovation.",
+      "part": 4,
+      "sourceId": "p4_mg10"
+    },
+    {
+      "audioUrl": "/audio/p4/p4_mg10_t3.mp3",
+      "voice": "en-AU-WilliamNeural",
+      "accent": "AU",
+      "text": "Please join me in welcoming Dr. Chen to the stage to accept the trophy and share a few remarks on coastal engineering.",
+      "part": 4,
+      "sourceId": "p4_mg10"
+    }
+  ]
+}
