@@ -153,7 +153,7 @@ export async function loadUserState(
         if (!pushed.ok) {
           return {
             state: merged,
-            syncMode: 'google',
+            syncMode: 'local',
             cloudError: pushed.error,
             remoteExisted: true,
           };
@@ -168,7 +168,7 @@ export async function loadUserState(
       if (!pushed.ok) {
         return {
           state: localUidState,
-          syncMode: 'google',
+          syncMode: 'local',
           cloudError: pushed.error,
           remoteExisted: false,
         };

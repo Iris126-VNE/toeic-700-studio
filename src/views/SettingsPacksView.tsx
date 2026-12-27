@@ -587,9 +587,9 @@ export function SettingsPacksView() {
     }
   };
 
-  const handleSaveFirebaseConfig = () => {
+  const handleSaveFirebaseConfig = async () => {
     setFirebaseBanner(null);
-    const result = applyFirebaseConfigInput(firebaseInput);
+    const result = await applyFirebaseConfigInput(firebaseInput);
     if (!result.ok) {
       setFirebaseBanner({
         tone: 'err',
@@ -946,7 +946,9 @@ export function SettingsPacksView() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={handleSaveFirebaseConfig}
+                  onClick={() => {
+                    void handleSaveFirebaseConfig();
+                  }}
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
                 >
                   <ShieldCheck className="h-4 w-4" strokeWidth={2} />
@@ -1354,8 +1356,26 @@ export function SettingsPacksView() {
           </span>
         </div>
 
+        {authUser && (
+          <div
+            className="flex items-start gap-2 rounded-xl border px-4 py-3 text-[13px]"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              borderColor: 'var(--border)',
+              color: 'var(--ink)',
+            }}
+          >
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={2} />
+            <span>
+              Đang đăng nhập bằng Gmail (
+              <strong className="font-score font-semibold">{authUser.email ?? authUser.uid}</strong>
+              ) — bộ nhớ riêng đang đồng bộ qua Firebase Firestore. Hãy đăng xuất Google nếu muốn kết nối hoặc thao tác đồng bộ GitHub Gist.
+            </span>
+          </div>
+        )}
+
         {!cloudConfig ? (
-          <div className="space-y-4">
+          <div className={`space-y-4 ${authUser ? 'opacity-60' : ''}`}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-2.5">
                 <div className="text-[13px] font-bold text-[var(--ink)]">
@@ -1386,19 +1406,20 @@ export function SettingsPacksView() {
                   id="github-gist-token-input"
                   type="password"
                   autoComplete="off"
+                  disabled={authUser !== null}
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !connectingCloud) {
+                    if (e.key === 'Enter' && !connectingCloud && !authUser) {
                       void handleConnectCloud();
                     }
                   }}
                   placeholder="Dán token ghp_... vào đây"
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-score text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-score text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed"
                 />
                 <button
                   type="button"
-                  disabled={connectingCloud}
+                  disabled={connectingCloud || authUser !== null}
                   onClick={() => {
                     void handleConnectCloud();
                   }}
@@ -1418,7 +1439,7 @@ export function SettingsPacksView() {
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className={`space-y-4 ${authUser ? 'opacity-60' : ''}`}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
               <div className="space-y-0.5">
                 <div className="text-[11.5px] font-medium text-[var(--muted)]">Tài khoản GitHub</div>
@@ -1443,7 +1464,7 @@ export function SettingsPacksView() {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                disabled={syncingCloud}
+                disabled={syncingCloud || authUser !== null}
                 onClick={() => {
                   void handleSyncCloudNow();
                 }}
@@ -1458,10 +1479,11 @@ export function SettingsPacksView() {
 
               <button
                 type="button"
+                disabled={authUser !== null}
                 onClick={() => {
                   void handleCopyPairingLink();
                 }}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {copiedPairingLink ? (
                   <>
@@ -1478,8 +1500,9 @@ export function SettingsPacksView() {
 
               <button
                 type="button"
+                disabled={authUser !== null}
                 onClick={handleDisconnectCloud}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--muted)] transition-colors hover:border-[var(--err-border)] hover:text-[var(--err-text)] cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--muted)] transition-colors hover:border-[var(--err-border)] hover:text-[var(--err-text)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 <Unlink className="h-3.5 w-3.5" strokeWidth={2} />
                 Ngắt kết nối

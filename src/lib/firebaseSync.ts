@@ -2,6 +2,7 @@ import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
   signInWithRedirect,
@@ -17,6 +18,7 @@ import type { UserState } from '../types/toeic';
 import { normalizeUserState } from './mergeState';
 
 export const FIREBASE_CONFIG_STORAGE_KEY = 'toeic700_firebase_config_v1';
+export const MAX_FIRESTORE_STATE_BYTES = 950_000;
 
 export const FIRESTORE_SECURITY_RULES = `rules_version = '2';
 service cloud.firestore {
@@ -112,9 +114,8 @@ function stripJsComments(source: string): string {
   return out;
 }
 
-function extractFirstObjectLiteral(source: string): string | null {
-  const start = source.indexOf('{');
-  if (start === -1) return null;
+function extractBalancedObjectFrom(source: string, start: number): string | null {
+  if (start < 0 || source[start] !== '{') return null;
 
   let depth = 0;
   let quote: string | null = null;
@@ -144,6 +145,23 @@ function extractFirstObjectLiteral(source: string): string | null {
     }
   }
   return null;
+}
+
+function extractConfigObjectLiteral(source: string): string | null {
+  const firebaseConfigMatch = /\bfirebaseConfig\s*=\s*\{/.exec(source);
+  if (firebaseConfigMatch) {
+    const braceIndex = firebaseConfigMatch.index + firebaseConfigMatch[0].length - 1;
+    return extractBalancedObjectFrom(source, braceIndex);
+  }
+
+  const assignmentMatch = /=\s*\{/.exec(source);
+  if (assignmentMatch) {
+    const braceIndex = assignmentMatch.index + assignmentMatch[0].length - 1;
+    return extractBalancedObjectFrom(source, braceIndex);
+  }
+
+  const firstBrace = source.indexOf('{');
+  return firstBrace === -1 ? null : extractBalancedObjectFrom(source, firstBrace);
 }
 
 function singleQuotedToJsonString(source: string, startIndex: number): { value: string; nextIndex: number } | null {
@@ -294,6 +312,22 @@ function validateConfigObject(
     projectId: (obj.projectId as string).trim(),
     appId: (obj.appId as string).trim(),
   };
+
+  if (/^https?:\/\//i.test(config.authDomain) || /\s/.test(config.authDomain)) {
+    return {
+      ok: false,
+      error:
+        'Trường authDomain không hợp lệ (chỉ nhập tên miền như demo.firebaseapp.com, không có http(s):// hoặc khoảng trắng).',
+    };
+  }
+  if (/^https?:\/\//i.test(config.projectId) || /\s/.test(config.projectId)) {
+    return {
+      ok: false,
+      error:
+        'Trường projectId không hợp lệ (không được chứa http(s):// hoặc khoảng trắng).',
+    };
+  }
+
   if (typeof obj.storageBucket === 'string' && obj.storageBucket.trim()) {
     config.storageBucket = obj.storageBucket.trim();
   }
@@ -324,7 +358,7 @@ export function parseFirebaseConfigInput(
   }
 
   const uncommented = stripJsComments(trimmed);
-  const objectLiteral = extractFirstObjectLiteral(uncommented);
+  const objectLiteral = extractConfigObjectLiteral(uncommented);
   if (!objectLiteral) {
     return {
       ok: false,
@@ -491,6 +525,21 @@ export function formatFirebaseAuthError(err: unknown): string {
   }
 }
 
+export function validateFirestoreStateSize(
+  state: UserState,
+): { ok: true; bytes: number } | { ok: false; error: string } {
+  const payloadJson = JSON.stringify(state);
+  const bytes = new TextEncoder().encode(payloadJson).byteLength;
+  if (bytes > MAX_FIRESTORE_STATE_BYTES) {
+    return {
+      ok: false,
+      error:
+        'Dữ liệu học vượt giới hạn lưu trữ đám mây (1 MB). Hãy xuất file sao lưu JSON trong Cài đặt và đặt lại lịch sử cũ.',
+    };
+  }
+  return { ok: true, bytes };
+}
+
 function formatFirestoreError(err: unknown, action: 'pull' | 'push'): string {
   const code = getErrorCode(err);
   if (code === 'permission-denied') {
@@ -502,25 +551,47 @@ function formatFirestoreError(err: unknown, action: 'pull' | 'push'): string {
   if (code === 'unavailable') {
     return 'Không thể kết nối Firestore (đang ngoại tuyến). Dữ liệu vẫn được lưu riêng trên máy.';
   }
+  if (code === 'resource-exhausted') {
+    return 'Đã chạm giới hạn dung lượng hoặc hạn mức miễn phí của Firestore (resource-exhausted). Hãy thử lại sau hoặc xuất sao lưu JSON.';
+  }
+  if (code === 'invalid-argument') {
+    return 'Dữ liệu gửi lên Firestore không hợp lệ hoặc vượt giới hạn kích thước tài liệu (1 MB).';
+  }
   if (action === 'pull') {
     return 'Không thể tải dữ liệu từ Firestore. Đang dùng bản lưu cục bộ của tài khoản.';
   }
   return 'Không thể đồng bộ lên Firestore. Dữ liệu vẫn được lưu riêng trên máy.';
 }
 
-export function subscribeGoogleAuth(callback: (user: AuthUser | null) => void): () => void {
+export function subscribeGoogleAuth(
+  callback: (user: AuthUser | null) => void,
+  onAuthError?: (message: string) => void,
+): () => void {
   const app = getOrCreateFirebaseApp();
   if (!app) {
     callback(null);
     return () => {};
   }
 
+  let cancelled = false;
   try {
     const auth = getAuth(app);
-    return onAuthStateChanged(auth, (fbUser) => {
+    void getRedirectResult(auth).catch((err) => {
+      if (!cancelled && onAuthError) {
+        onAuthError(formatFirebaseAuthError(err));
+      }
+    });
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       callback(fbUser ? toAuthUser(fbUser) : null);
     });
-  } catch {
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  } catch (err) {
+    if (onAuthError) {
+      onAuthError(formatFirebaseAuthError(err));
+    }
     callback(null);
     return () => {};
   }
@@ -528,7 +599,7 @@ export function subscribeGoogleAuth(callback: (user: AuthUser | null) => void): 
 
 export async function signInWithGoogleAccount(options?: {
   forceAccountPicker?: boolean;
-}): Promise<AuthUser> {
+}): Promise<{ user: AuthUser | null; redirecting: boolean }> {
   const app = getOrCreateFirebaseApp();
   if (!app) {
     throw new Error('Chưa cấu hình Firebase. Vui lòng dán firebaseConfig trong mục Cài đặt.');
@@ -542,7 +613,7 @@ export async function signInWithGoogleAccount(options?: {
 
   try {
     const cred = await signInWithPopup(auth, provider);
-    return toAuthUser(cred.user);
+    return { user: toAuthUser(cred.user), redirecting: false };
   } catch (err) {
     const code = getErrorCode(err);
     if (
@@ -550,7 +621,7 @@ export async function signInWithGoogleAccount(options?: {
       code === 'auth/operation-not-supported-in-this-environment'
     ) {
       await signInWithRedirect(auth, provider);
-      throw new Error('Đang chuyển hướng sang trang đăng nhập Google...');
+      return { user: null, redirecting: true };
     }
     throw new Error(formatFirebaseAuthError(err));
   }
@@ -599,6 +670,10 @@ export async function pushFirestoreUserState(
   const normalized = normalizeUserState(state);
   // Strip undefined properties (e.g. optional packId) because Firestore rejects undefined values.
   const firestoreSafeState = JSON.parse(JSON.stringify(normalized)) as UserState;
+  const sizeCheck = validateFirestoreStateSize(firestoreSafeState);
+  if (!sizeCheck.ok) {
+    return { ok: false, error: sizeCheck.error };
+  }
   const syncedAt = new Date().toISOString();
 
   try {

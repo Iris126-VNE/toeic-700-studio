@@ -99,7 +99,7 @@ export interface AppContextValue {
   signOutGoogle: () => Promise<void>;
   importGuestProgressToAccount: () => Promise<void>;
   dismissGuestImport: () => void;
-  applyFirebaseConfigInput: (rawText: string) => { ok: boolean; error?: string };
+  applyFirebaseConfigInput: (rawText: string) => Promise<{ ok: boolean; error?: string }>;
   removeRuntimeFirebaseConfig: () => Promise<void>;
 }
 
@@ -235,14 +235,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Synchronously wipe active account memory/session so previous account data never flashes or leaks.
+  const resetToAccountScope = useCallback(
+    (targetUser: AuthUser | null) => {
+      hydratedRef.current = false;
+      dirtyRef.current = false;
+      clearPendingSaveTimer();
+      saveSeqRef.current += 1;
+      activeSessionRef.current = null;
+      setActiveSession(null);
+
+      const immediateLocal = readLocalUserState(targetUser?.uid ?? null);
+      latestStateRef.current = immediateLocal;
+      flushedStateRef.current = immediateLocal;
+      setState(immediateLocal);
+      setGuestHasProgressToImport(false);
+      setGoogleLastSyncedAt(null);
+      setCloudError(null);
+      setSaveStatus('saved');
+      setLoading(true);
+    },
+    [clearPendingSaveTimer],
+  );
+
   // Load state strictly scoped to the active Google UID (or Guest mode when null).
   const loadScopedState = useCallback(
     async (targetUser: AuthUser | null) => {
       const reqSeq = ++authLoadSeqRef.current;
-      // Invalidate any in-flight save from the previous account so it cannot clobber the new one.
-      clearPendingSaveTimer();
-      saveSeqRef.current += 1;
-      dirtyRef.current = false;
+      resetToAccountScope(targetUser);
 
       if (!targetUser) {
         const paired = consumePairingHash();
@@ -287,6 +307,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const guestLocal = readLocalUserState(null);
       const shouldOfferGuestImport =
+        loaded.syncMode === 'google' &&
+        !loaded.cloudError &&
         !loaded.remoteExisted &&
         !hasMeaningfulProgress(loaded.state) &&
         hasMeaningfulProgress(guestLocal) &&
@@ -296,7 +318,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSaveStatus('saved');
       setLoading(false);
     },
-    [clearPendingSaveTimer],
+    [resetToAccountScope],
   );
 
   // Subscribe to Firebase Google Auth and re-subscribe whenever runtime Firebase config changes.
@@ -305,36 +327,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setFirebaseConfigSource(activeSource);
 
     let receivedFirst = false;
-    const unsubscribe = subscribeGoogleAuth((nextUser) => {
-      const prevUser = authUserRef.current;
+    const unsubscribe = subscribeGoogleAuth(
+      (nextUser) => {
+        const prevUser = authUserRef.current;
+        const accountChanged = prevUser?.uid !== nextUser?.uid;
 
-      // Flush dirty state synchronously into the PREVIOUS account's local namespace before switching.
-      if (hydratedRef.current && dirtyRef.current && prevUser?.uid !== nextUser?.uid) {
-        try {
-          writeLocalUserState(latestStateRef.current, prevUser?.uid ?? null);
-        } catch {
-          // Ignore storage errors during account transition.
+        // Flush dirty state synchronously into the PREVIOUS account's local namespace before switching.
+        if (hydratedRef.current && dirtyRef.current && accountChanged) {
+          try {
+            writeLocalUserState(latestStateRef.current, prevUser?.uid ?? null);
+          } catch {
+            // Ignore storage errors during account transition.
+          }
         }
-      }
 
-      authUserRef.current = nextUser;
-      if (mountedRef.current) {
-        setAuthUser(nextUser);
-        if (nextUser) {
-          setAuthError(null);
+        authUserRef.current = nextUser;
+        if (mountedRef.current) {
+          setAuthUser(nextUser);
+          if (nextUser) {
+            setAuthError(null);
+          }
         }
-      }
 
-      if (!receivedFirst || prevUser?.uid !== nextUser?.uid) {
-        receivedFirst = true;
-        void loadScopedState(nextUser);
-      }
-    });
+        if (!receivedFirst || accountChanged) {
+          receivedFirst = true;
+          if (accountChanged) {
+            resetToAccountScope(nextUser);
+          }
+          void loadScopedState(nextUser);
+        }
+      },
+      (message) => {
+        if (mountedRef.current) {
+          setAuthError(message);
+        }
+      },
+    );
 
     return () => {
       unsubscribe();
     };
-  }, [firebaseConfigVersion, loadScopedState]);
+  }, [firebaseConfigVersion, loadScopedState, resetToAccountScope]);
 
   // Sync theme and adjustable study font size to the document root.
   useEffect(() => {
@@ -507,15 +540,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       immediate = false,
       overwriteRemote = false,
     ) => {
+      if (!hydratedRef.current) {
+        return;
+      }
+
       const next = updater(latestStateRef.current);
       latestStateRef.current = next;
       dirtyRef.current = true;
       const seq = ++saveSeqRef.current;
       setState(next);
-
-      if (!hydratedRef.current) {
-        return;
-      }
 
       if (immediate) {
         clearPendingSaveTimer();
@@ -683,11 +716,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const connectCloud = useCallback(
     async (token: string): Promise<{ ok: boolean; error?: string; created?: boolean }> => {
+      if (authUserRef.current !== null) {
+        return {
+          ok: false,
+          error:
+            'Đang đăng nhập bằng Gmail. Vui lòng đăng xuất Google trước khi kết nối đồng bộ GitHub Gist.',
+        };
+      }
       setSaveStatus('saving');
       try {
         const result = await connectGitHubSync(token, latestStateRef.current);
         saveCloudConfig(result.config);
         clearPendingSaveTimer();
+        saveSeqRef.current += 1;
         dirtyRef.current = false;
         latestStateRef.current = result.state;
         flushedStateRef.current = result.state;
@@ -802,12 +843,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [clearPendingSaveTimer, mirrorToLocalAndLan]);
 
   const disconnectCloud = useCallback(() => {
+    if (authUserRef.current !== null) {
+      return;
+    }
     clearCloudConfig();
     setCloudConfig(null);
     setCloudError(null);
-    if (!authUserRef.current) {
-      setSyncMode(lanInfoRef.current ? 'lan' : 'local');
-    }
+    setSyncMode(lanInfoRef.current ? 'lan' : 'local');
   }, []);
 
   const flushActiveUserBeforeAuthChange = useCallback(async () => {
@@ -840,7 +882,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     try {
       await flushActiveUserBeforeAuthChange();
-      await signInWithGoogleAccount({ forceAccountPicker: true });
+      const result = await signInWithGoogleAccount({ forceAccountPicker: true });
+      if (result.redirecting) {
+        return { ok: true };
+      }
       return { ok: true };
     } catch (err) {
       const message =
@@ -922,17 +967,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setGuestHasProgressToImport(false);
   }, []);
 
-  const applyFirebaseConfigInput = useCallback((rawText: string): { ok: boolean; error?: string } => {
-    const parsed = parseFirebaseConfigInput(rawText);
-    if (!parsed.ok) {
-      return { ok: false, error: parsed.error };
-    }
-    saveRuntimeFirebaseConfig(parsed.config);
-    setAuthError(null);
-    setFirebaseConfigSource(getActiveFirebaseConfig().source);
-    setFirebaseConfigVersion((v) => v + 1);
-    return { ok: true };
-  }, []);
+  const applyFirebaseConfigInput = useCallback(
+    async (rawText: string): Promise<{ ok: boolean; error?: string }> => {
+      const parsed = parseFirebaseConfigInput(rawText);
+      if (!parsed.ok) {
+        return { ok: false, error: parsed.error };
+      }
+      if (authUserRef.current) {
+        await signOutGoogle();
+      }
+      saveRuntimeFirebaseConfig(parsed.config);
+      setAuthError(null);
+      setFirebaseConfigSource(getActiveFirebaseConfig().source);
+      setFirebaseConfigVersion((v) => v + 1);
+      return { ok: true };
+    },
+    [signOutGoogle],
+  );
 
   const removeRuntimeFirebaseConfig = useCallback(async () => {
     if (authUserRef.current) {

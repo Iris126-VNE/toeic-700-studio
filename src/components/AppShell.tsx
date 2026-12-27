@@ -347,7 +347,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => handleNavigate('settings')}
               title={syncTitle}
               aria-label={syncFullLabel}
-              className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-full border px-0 sm:px-2.5 text-[11.5px] font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+              className="inline-flex h-8 w-8 xl:w-auto items-center justify-center gap-1.5 rounded-full border px-0 xl:px-2.5 text-[11.5px] font-semibold transition-opacity hover:opacity-85 cursor-pointer"
               style={
                 saveStatus === 'error'
                   ? {
@@ -529,7 +529,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                         />
                         {syncMode === 'google' && !cloudError
                           ? 'Bộ nhớ riêng • Đã đồng bộ Google'
-                          : 'Bộ nhớ riêng • Đang ngoại tuyến'}
+                          : cloudError
+                            ? 'Bộ nhớ riêng • Lỗi đồng bộ'
+                            : 'Bộ nhớ riêng • Đang ngoại tuyến'}
                       </span>
                     </div>
 

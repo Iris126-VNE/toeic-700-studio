@@ -774,5 +774,28 @@ describe('storage client', () => {
     expect(loadRes.remoteExisted).toBe(false);
     expect(loadRes.cloudError).toContain('Firestore');
     expect(loadRes.state.completedRoadmapDays).toEqual([3, 4]);
+
+    // Push failure during initial load (both brand-new & merged push-back) returns syncMode: 'local'
+    const loadNewPushFail = await loadUserState(undefined, {
+      uid: 'user_A',
+      pullRemote: async () => ({ ok: true as const, state: null }),
+      pushRemote,
+    });
+    expect(loadNewPushFail.syncMode).toBe('local');
+    expect(loadNewPushFail.remoteExisted).toBe(false);
+    expect(loadNewPushFail.cloudError).toContain('Firestore');
+
+    const loadMergePushFail = await loadUserState(undefined, {
+      uid: 'user_A',
+      pullRemote: async () => ({
+        ok: true as const,
+        state: { ...createDefaultUserState(), completedRoadmapDays: [9] },
+      }),
+      pushRemote,
+    });
+    expect(loadMergePushFail.syncMode).toBe('local');
+    expect(loadMergePushFail.remoteExisted).toBe(true);
+    expect(loadMergePushFail.cloudError).toContain('Firestore');
+    expect(loadMergePushFail.state.completedRoadmapDays).toEqual([3, 4, 9]);
   });
 });

@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FIREBASE_CONFIG_STORAGE_KEY,
   FIRESTORE_SECURITY_RULES,
+  MAX_FIRESTORE_STATE_BYTES,
   clearRuntimeFirebaseConfig,
   getActiveFirebaseConfig,
   hasMeaningfulProgress,
   parseFirebaseConfigInput,
   saveRuntimeFirebaseConfig,
+  validateFirestoreStateSize,
 } from '../src/lib/firebaseSync';
 import { createDefaultUserState } from '../src/lib/mergeState';
 import type { UserState } from '../src/types/toeic';
@@ -128,6 +130,97 @@ describe('firebaseSync helpers', () => {
 
     const empty = parseFirebaseConfigInput('   ');
     expect(empty.ok).toBe(false);
+  });
+
+  it('parseFirebaseConfigInput extracts firebaseConfig from full official Firebase Console Web SDK snippet', () => {
+    const fullSnippet = `
+      // Import the functions you need from the SDKs you need
+      import { initializeApp } from "firebase/app";
+      import { getAnalytics } from "firebase/analytics";
+      // TODO: Add SDKs for Firebase products that you want to use
+      // https://firebase.google.com/docs/web/setup#available-libraries
+
+      // Your web app's Firebase configuration
+      const firebaseConfig = {
+        apiKey: "AIzaSyOfficialCopy",
+        authDomain: "official-proj.firebaseapp.com",
+        projectId: "official-proj",
+        storageBucket: "official-proj.firebasestorage.app",
+        messagingSenderId: "9876543210",
+        appId: "1:9876543210:web:deadbeef1234",
+        measurementId: "G-ABCDEF12"
+      };
+
+      // Initialize Firebase
+      const app = initializeApp(firebaseConfig);
+      const analytics = getAnalytics(app);
+    `;
+
+    const parsed = parseFirebaseConfigInput(fullSnippet);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.config).toEqual({
+        apiKey: 'AIzaSyOfficialCopy',
+        authDomain: 'official-proj.firebaseapp.com',
+        projectId: 'official-proj',
+        storageBucket: 'official-proj.firebasestorage.app',
+        messagingSenderId: '9876543210',
+        appId: '1:9876543210:web:deadbeef1234',
+      });
+    }
+  });
+
+  it('parseFirebaseConfigInput rejects protocol prefixes or whitespace in authDomain and projectId', () => {
+    const withProtocol = parseFirebaseConfigInput(
+      JSON.stringify({
+        apiKey: 'AIzaTest',
+        authDomain: 'https://demo.firebaseapp.com',
+        projectId: 'demo',
+        appId: '1:123:web:abc',
+      }),
+    );
+    expect(withProtocol.ok).toBe(false);
+    if (!withProtocol.ok) {
+      expect(withProtocol.error).toContain('authDomain');
+    }
+
+    const withSpace = parseFirebaseConfigInput(
+      JSON.stringify({
+        apiKey: 'AIzaTest',
+        authDomain: 'demo.firebaseapp.com',
+        projectId: 'my demo project',
+        appId: '1:123:web:abc',
+      }),
+    );
+    expect(withSpace.ok).toBe(false);
+    if (!withSpace.ok) {
+      expect(withSpace.error).toContain('projectId');
+    }
+  });
+
+  it('validateFirestoreStateSize blocks payloads exceeding 950 KB before Firestore setDoc', () => {
+    expect(MAX_FIRESTORE_STATE_BYTES).toBe(950_000);
+    const fresh = createDefaultUserState();
+    const okResult = validateFirestoreStateSize(fresh);
+    expect(okResult.ok).toBe(true);
+
+    const hugeState: UserState = {
+      ...fresh,
+      attempts: Array.from({ length: 40 }, (_, idx) => ({
+        id: `huge-${idx}`,
+        createdAt: '2026-12-27T00:00:00.000Z',
+        mode: 'full-200' as const,
+        title: 'X'.repeat(25_000),
+        source: 'builtin' as const,
+        durationSeconds: 3600,
+        answers: [],
+      })),
+    };
+    const errResult = validateFirestoreStateSize(hugeState);
+    expect(errResult.ok).toBe(false);
+    if (!errResult.ok) {
+      expect(errResult.error).toContain('1 MB');
+    }
   });
 
   it('saves, reads, and clears runtime Firebase config via localStorage', () => {
