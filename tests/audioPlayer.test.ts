@@ -423,6 +423,40 @@ describe('audioPlayer', () => {
     expect(speech.spoken).toHaveLength(1);
   });
 
+  it('invokes onAutoplayBlocked instead of falling back to TTS on NotAllowedError', async () => {
+    const audios: FakeAudio[] = [];
+    const speech = createFakeSpeech();
+    const blocked: number[] = [];
+    const fallbacks: number[] = [];
+
+    const player = createAudioQueuePlayer(
+      {
+        onAutoplayBlocked: (i) => blocked.push(i),
+        onFallbackTts: (i) => fallbacks.push(i),
+      },
+      {
+        createAudio: (src) => {
+          const a = new FakeAudio(src);
+          audios.push(a);
+          return a;
+        },
+        speech,
+      },
+    );
+
+    player.play([{ speaker: 'A', voice: 'v', accent: 'US', text: 'Autoplay line', audioUrl: '/q1.mp3' }]);
+
+    const notAllowed = new Error('Autoplay blocked');
+    notAllowed.name = 'NotAllowedError';
+    audios[0].triggerReject(notAllowed);
+    await Promise.resolve();
+
+    expect(blocked).toEqual([0]);
+    expect(fallbacks).toEqual([]);
+    expect(speech.spoken).toHaveLength(0);
+    expect(player.isPlaying()).toBe(false);
+  });
+
   it('speakPhrase cancels previous speech and uses accent locale and clamped rate', () => {
     const speech = createFakeSpeech();
     vi.stubGlobal('speechSynthesis', speech);

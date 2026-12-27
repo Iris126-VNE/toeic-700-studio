@@ -37,6 +37,7 @@ export type AudioQueueCallbacks = {
   onStateChange?: (playing: boolean) => void;
   onComplete?: () => void;
   onFallbackTts?: (turnIndex: number) => void;
+  onAutoplayBlocked?: (turnIndex: number) => void;
 };
 
 export type AudioQueueController = {
@@ -238,7 +239,7 @@ export function createAudioQueuePlayer(
       audio.playbackRate = rate;
 
       let settled = false;
-      const handleFallback = () => {
+      const handleFallback = (err?: unknown) => {
         if (settled || myRunId !== runId) return;
         settled = true;
         if (currentAudio === audio) {
@@ -251,6 +252,19 @@ export function createAudioQueuePlayer(
         } catch {
           // Ignore teardown error before TTS fallback.
         }
+        const errName =
+          err && typeof err === 'object' && 'name' in err
+            ? String((err as { name?: unknown }).name)
+            : '';
+        if (errName === 'NotAllowedError' && callbacks?.onAutoplayBlocked) {
+          clearPendingTimer();
+          nextTurnIndexOnResume = null;
+          paused = false;
+          usingTts = false;
+          setPlaying(false);
+          callbacks.onAutoplayBlocked(index);
+          return;
+        }
         fallbackToTts(myRunId, index, turn);
       };
 
@@ -262,15 +276,15 @@ export function createAudioQueuePlayer(
         }
         advanceToNext(myRunId, index);
       };
-      audio.onerror = handleFallback;
+      audio.onerror = () => handleFallback();
 
       try {
         const result = audio.play();
         if (result && typeof (result as Promise<void>).catch === 'function') {
-          (result as Promise<void>).catch(handleFallback);
+          (result as Promise<void>).catch((err) => handleFallback(err));
         }
-      } catch {
-        handleFallback();
+      } catch (err) {
+        handleFallback(err);
       }
       return;
     }

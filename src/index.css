@@ -118,6 +118,23 @@ body {
   outline-offset: 2px;
 }
 
+@keyframes iig-wave-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.iig-wave-bar {
+  transform-origin: bottom;
+  animation: iig-wave-pulse 0.9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   body,
   button,
@@ -126,5 +143,10 @@ body {
   .transition-transform,
   .transition-all {
     transition-duration: 0.01ms !important;
+  }
+
+  .iig-wave-bar {
+    animation: none !important;
+    transform: scaleY(0.75);
   }
 }

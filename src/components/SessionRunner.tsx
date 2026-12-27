@@ -10,25 +10,35 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookOpenCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Eye,
   EyeOff,
   Flag,
   Gauge,
   Grid2x2,
+  Headphones,
   Home,
   Image as ImageIcon,
+  ListChecks,
+  Lock,
   RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PART_TARGET_ACCURACY } from '../data/scoreTable';
 import { resolveAssetUrl } from '../lib/assetUrl';
+import { PART_META_VI, TRAP_LABELS_VI } from '../lib/labels';
 import { rawToScaledListening, rawToScaledReading } from '../lib/scoring';
 import type {
   AttemptAnswer,
@@ -50,6 +60,9 @@ export interface SessionRunnerProps {
 }
 
 type RunnerPhase = 'active' | 'report' | 'review';
+type IigStage = 'briefing' | 'listening' | 'transition' | 'reading';
+type ReviewModalFilter = 'all' | 'unanswered' | 'flagged';
+type ReportKeyFilter = 'all' | 'correct' | 'wrong' | 'skipped';
 
 type SessionScreen = {
   key: string;
@@ -59,38 +72,9 @@ type SessionScreen = {
 };
 
 const FONT_SIZES: readonly (15 | 17 | 19)[] = [15, 17, 19];
-
-const PART_SHORT_NAMES: Record<PartNumber, string> = {
-  1: 'Mô tả tranh',
-  2: 'Hỏi – Đáp',
-  3: 'Hội thoại ngắn',
-  4: 'Bài nói ngắn',
-  5: 'Hoàn thành câu',
-  6: 'Hoàn thành đoạn văn',
-  7: 'Đọc hiểu',
-};
-
-const TRAP_LABELS_VI: Record<TrapType, string> = {
-  'active-vs-passive': 'Chủ động – Bị động',
-  'object-mismatch': 'Lệch tân ngữ / đồ vật',
-  'indirect-answer': 'Trả lời gián tiếp',
-  'wh-trap': 'Bẫy từ để hỏi (WH)',
-  'word-repeat': 'Lặp từ / gần âm',
-  paraphrase: 'Paraphrase',
-  'graphic-link': 'Liên kết bảng / hình',
-  'speaker-intent': 'Ý định người nói',
-  'three-speaker': 'Hội thoại 3 người',
-  collocation: 'Collocation',
-  'word-family': 'Từ loại (Word family)',
-  'grammar-tense': 'Thì & thể động từ',
-  'connector-prep': 'Liên từ & giới từ',
-  'sentence-insertion': 'Chèn câu',
-  cohesion: 'Liên kết mạch lạc',
-  'chat-chain': 'Chuỗi tin nhắn',
-  'cross-inference': 'Suy luận chéo',
-  'not-exception': 'Câu NOT / EXCEPT',
-  'detail-scan': 'Quét chi tiết',
-};
+const PART_ORDER: readonly PartNumber[] = [1, 2, 3, 4, 5, 6, 7];
+const AUDIO_CHECK_SENTENCE =
+  'This is an audio check for your TOEIC Listening test. Adjust your volume now.';
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -110,6 +94,12 @@ function formatDurationHuman(totalSeconds: number): string {
   if (hrs > 0) return `${hrs}g ${mins}p`;
   if (mins > 0) return `${mins}p ${secs}s`;
   return `${secs}s`;
+}
+
+function formatMinutesLabel(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || seconds <= 0) return 'Không giới hạn';
+  const mins = Math.max(1, Math.round(seconds / 60));
+  return `${mins} phút`;
 }
 
 /** Safely formats inline backtick spans inside Vietnamese explanations without HTML injection. */
@@ -179,7 +169,10 @@ function buildWrongRetrySession(
     mode: 'mistake-drill',
     source: sourceSession.source,
     packId: sourceSession.packId,
+    examFormat: 'study4',
     timeLimitSeconds: null,
+    listeningTimeLimitSeconds: null,
+    readingTimeLimitSeconds: null,
     strictListening: false,
     immediateFeedback: true,
     questions: wrongQuestions,
@@ -221,35 +214,111 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 export function SessionRunner({ session }: SessionRunnerProps) {
-  const { state, setFontSize, recordAttempt, startSession, exitSession } = useApp();
+  const {
+    state,
+    setFontSize,
+    setActiveTab,
+    setSelectedTestId,
+    recordAttempt,
+    startSession,
+    exitSession,
+  } = useApp();
 
+  const isIigCbt = session.examFormat === 'iig-cbt';
   const screens = useMemo(() => buildScreens(session), [session]);
 
-  const { questionNumberById, screenIndexByQuestionId } = useMemo(() => {
+  const {
+    questionNumberById,
+    screenIndexByQuestionId,
+    firstScreenIndexByPart,
+    questionsByPart,
+    presentParts,
+    listeningScreenIndices,
+    readingScreenIndices,
+    listeningQuestions,
+    readingQuestions,
+  } = useMemo(() => {
     const qNum: Record<string, number> = {};
     const sIdxMap: Record<string, number> = {};
+    const firstByPart: Partial<Record<PartNumber, number>> = {};
+    const byPart: Partial<Record<PartNumber, Question[]>> = {};
+    const lIndices: number[] = [];
+    const rIndices: number[] = [];
+    const lQuestions: Question[] = [];
+    const rQuestions: Question[] = [];
+
     let counter = 1;
     screens.forEach((scr, sIdx) => {
+      if (firstByPart[scr.part] === undefined) {
+        firstByPart[scr.part] = sIdx;
+      }
+      if (scr.part <= 4) {
+        lIndices.push(sIdx);
+      } else {
+        rIndices.push(sIdx);
+      }
       for (const q of scr.questions) {
         qNum[q.id] = counter;
         sIdxMap[q.id] = sIdx;
+        if (!byPart[q.part]) byPart[q.part] = [];
+        byPart[q.part]!.push(q);
+        if (q.part <= 4) {
+          lQuestions.push(q);
+        } else {
+          rQuestions.push(q);
+        }
         counter += 1;
       }
     });
-    return { questionNumberById: qNum, screenIndexByQuestionId: sIdxMap };
+
+    const parts = PART_ORDER.filter((p) => (byPart[p]?.length ?? 0) > 0);
+    return {
+      questionNumberById: qNum,
+      screenIndexByQuestionId: sIdxMap,
+      firstScreenIndexByPart: firstByPart,
+      questionsByPart: byPart,
+      presentParts: parts,
+      listeningScreenIndices: lIndices,
+      readingScreenIndices: rIndices,
+      listeningQuestions: lQuestions,
+      readingQuestions: rQuestions,
+    };
   }, [screens]);
 
+  const hasListening = listeningScreenIndices.length > 0;
+  const hasReading = readingScreenIndices.length > 0;
+  const firstListeningScreenIdx = listeningScreenIndices[0] ?? 0;
+  const lastListeningScreenIdx =
+    listeningScreenIndices[listeningScreenIndices.length - 1] ?? -1;
+  const firstReadingScreenIdx = readingScreenIndices[0] ?? 0;
+
+  const listeningLimitSeconds =
+    session.listeningTimeLimitSeconds ?? session.timeLimitSeconds;
+  const readingLimitSeconds =
+    session.readingTimeLimitSeconds ?? session.timeLimitSeconds;
+
   const [phase, setPhase] = useState<RunnerPhase>('active');
+  const [iigStage, setIigStage] = useState<IigStage>(() =>
+    isIigCbt ? 'briefing' : 'reading',
+  );
   const [screenIdx, setScreenIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, ChoiceKey>>({});
   const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [reviewModalFilter, setReviewModalFilter] =
+    useState<ReviewModalFilter>('all');
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
-    session.timeLimitSeconds,
+  const [confirmSubmitStep, setConfirmSubmitStep] = useState<1 | 2>(1);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(() =>
+    isIigCbt ? null : session.timeLimitSeconds,
   );
+  const [elapsedDisplay, setElapsedDisplay] = useState(0);
   const [activeScreenSeconds, setActiveScreenSeconds] = useState(0);
+  const [autoAdvanceRemaining, setAutoAdvanceRemaining] = useState<number | null>(
+    null,
+  );
   const [choiceTextVisibleByQ, setChoiceTextVisibleByQ] = useState<
     Record<string, boolean>
   >({});
@@ -261,12 +330,30 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     null,
   );
 
+  // Audio check states for IIG Briefing screen
+  const [audioCheckStatus, setAudioCheckStatus] = useState<
+    'idle' | 'playing' | 'ok' | 'unavailable'
+  >('idle');
+  const audioCheckCtxRef = useRef<AudioContext | null>(null);
+  const audioCheckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Result quick answer key states
+  const [reportKeyFilter, setReportKeyFilter] = useState<ReportKeyFilter>('all');
+  const [expandedReportQIds, setExpandedReportQIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+
   const submittedRef = useRef(false);
   const totalElapsedRef = useRef(0);
   const elapsedByScreenRef = useRef<Record<string, number>>({});
   const answersRef = useRef(answers);
   const screenRef = useRef(screens[screenIdx]);
+  const screenIdxRef = useRef(screenIdx);
   const phaseRef = useRef(phase);
+  const iigStageRef = useRef(iigStage);
+  const autoAdvanceStartedKeysRef = useRef<Set<string>>(new Set());
+  const autoAdvanceExpectedKeyRef = useRef<string | null>(null);
+  const autoAdvanceFireTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -274,33 +361,156 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
   useEffect(() => {
     screenRef.current = screens[screenIdx];
+    screenIdxRef.current = screenIdx;
   }, [screens, screenIdx]);
 
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
 
+  useEffect(() => {
+    iigStageRef.current = iigStage;
+  }, [iigStage]);
+
+  const stopAudioCheck = useCallback(() => {
+    if (audioCheckTimeoutRef.current !== null) {
+      clearTimeout(audioCheckTimeoutRef.current);
+      audioCheckTimeoutRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore TTS cancel error.
+      }
+    }
+    if (audioCheckCtxRef.current) {
+      try {
+        void audioCheckCtxRef.current.close();
+      } catch {
+        // Ignore close error.
+      }
+      audioCheckCtxRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopAudioCheck, [stopAudioCheck]);
+
+  const handleRunAudioCheck = useCallback(() => {
+    stopAudioCheck();
+    let playedAnything = false;
+
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        audioCheckCtxRef.current = ctx;
+        const now = ctx.currentTime;
+
+        const playTone = (freq: number, startOffset: number, dur: number) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + startOffset);
+          gain.gain.setValueAtTime(0.001, now + startOffset);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + startOffset + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + dur + 0.02);
+        };
+
+        playTone(523.25, 0, 0.24);
+        playTone(659.25, 0.22, 0.34);
+        playedAnything = true;
+      }
+    } catch {
+      // Ignore Web Audio unavailability and continue to Web Speech.
+    }
+
+    const canSpeak =
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      typeof SpeechSynthesisUtterance !== 'undefined';
+
+    if (canSpeak) {
+      setAudioCheckStatus('playing');
+      audioCheckTimeoutRef.current = setTimeout(() => {
+        audioCheckTimeoutRef.current = null;
+        try {
+          const utterance = new SpeechSynthesisUtterance(AUDIO_CHECK_SENTENCE);
+          utterance.lang = 'en-US';
+          utterance.rate = 1.0;
+          utterance.onend = () => {
+            setAudioCheckStatus('ok');
+          };
+          utterance.onerror = () => {
+            setAudioCheckStatus(playedAnything ? 'ok' : 'unavailable');
+          };
+          window.speechSynthesis.speak(utterance);
+          playedAnything = true;
+        } catch {
+          setAudioCheckStatus(playedAnything ? 'ok' : 'unavailable');
+        }
+      }, 480);
+    } else if (playedAnything) {
+      setAudioCheckStatus('playing');
+      audioCheckTimeoutRef.current = setTimeout(() => {
+        audioCheckTimeoutRef.current = null;
+        setAudioCheckStatus('ok');
+      }, 650);
+    } else {
+      setAudioCheckStatus('unavailable');
+    }
+  }, [stopAudioCheck]);
+
   // Reset all state cleanly if session prop changes without remounting.
   useEffect(() => {
+    stopAudioCheck();
     submittedRef.current = false;
     totalElapsedRef.current = 0;
     elapsedByScreenRef.current = {};
+    autoAdvanceStartedKeysRef.current = new Set();
     setPhase('active');
+    setIigStage(isIigCbt ? 'briefing' : 'reading');
     setScreenIdx(0);
     setAnswers({});
     setFlagged(new Set());
-    setPaletteOpen(false);
+    setMobileDrawerOpen(false);
+    setReviewModalOpen(false);
+    setReviewModalFilter('all');
     setConfirmExitOpen(false);
     setConfirmSubmitOpen(false);
-    setRemainingSeconds(session.timeLimitSeconds);
+    setConfirmSubmitStep(1);
+    setRemainingSeconds(isIigCbt ? null : session.timeLimitSeconds);
+    setElapsedDisplay(0);
     setActiveScreenSeconds(0);
+    setAutoAdvanceRemaining(null);
     setChoiceTextVisibleByQ({});
     setStrictPlayedKeys(new Set());
     setBrokenImages({});
     setSubmittedAttempt(null);
-  }, [session.id, session.timeLimitSeconds]);
+    setAudioCheckStatus('idle');
+    setReportKeyFilter('all');
+    setExpandedReportQIds(new Set());
+  }, [session.id, session.timeLimitSeconds, isIigCbt, stopAudioCheck]);
 
   const currentScreen = screens[screenIdx];
+
+  const isIigListeningActive =
+    isIigCbt && phase === 'active' && iigStage === 'listening';
+  const isIigReadingActive =
+    isIigCbt && phase === 'active' && iigStage === 'reading';
+  const isIigBriefing =
+    isIigCbt && phase === 'active' && iigStage === 'briefing';
+  const isIigTransition =
+    isIigCbt && phase === 'active' && iigStage === 'transition';
+  const isExamTicking =
+    phase === 'active' && (!isIigCbt || iigStage === 'listening' || iigStage === 'reading');
 
   // Sync displayed Part 5 timer immediately when switching screens.
   useEffect(() => {
@@ -308,9 +518,17 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     setActiveScreenSeconds(elapsedByScreenRef.current[currentScreen.key] ?? 0);
   }, [currentScreen]);
 
+  // Clear auto-advance timer whenever leaving a Listening screen or changing stage/phase.
+  useEffect(() => {
+    if (!isIigListeningActive) {
+      setAutoAdvanceRemaining(null);
+    }
+  }, [isIigListeningActive]);
+
   const handleSubmit = useCallback(() => {
     if (submittedRef.current || phaseRef.current !== 'active') return;
     submittedRef.current = true;
+    stopAudioCheck();
 
     const currentAnswers = answersRef.current;
     const screenElapsedMap = elapsedByScreenRef.current;
@@ -371,6 +589,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       title: session.title,
       source: session.source,
       packId: session.packId,
+      catalogTestId: session.catalogTestId,
+      examFormat: session.examFormat,
       durationSeconds: Math.max(1, totalElapsedRef.current),
       answers: attemptAnswers,
       scaledListening,
@@ -380,33 +600,185 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
     recordAttempt(attempt, session.roadmapDay);
     setSubmittedAttempt(attempt);
-    setPaletteOpen(false);
+    setAutoAdvanceRemaining(null);
+    setMobileDrawerOpen(false);
+    setReviewModalOpen(false);
     setConfirmExitOpen(false);
     setConfirmSubmitOpen(false);
+    setConfirmSubmitStep(1);
     setPhase('report');
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [recordAttempt, screens, session]);
+  }, [recordAttempt, screens, session, stopAudioCheck]);
 
   const handleSubmitRef = useRef(handleSubmit);
   useEffect(() => {
     handleSubmitRef.current = handleSubmit;
   }, [handleSubmit]);
 
-  // Unified 1-second active timer (tracks per-screen speed AND exam countdown).
+  const clearAutoAdvanceTimer = useCallback(() => {
+    autoAdvanceExpectedKeyRef.current = null;
+    if (autoAdvanceFireTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceFireTimerRef.current);
+      autoAdvanceFireTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearAutoAdvanceTimer, [clearAutoAdvanceTimer]);
+
+  const enterIigTransition = useCallback(() => {
+    clearAutoAdvanceTimer();
+    setAutoAdvanceRemaining(null);
+    setMobileDrawerOpen(false);
+    setReviewModalOpen(false);
+    setConfirmSubmitOpen(false);
+    setConfirmSubmitStep(1);
+    setRemainingSeconds(null);
+    setIigStage('transition');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [clearAutoAdvanceTimer]);
+
+  const enterIigReading = useCallback(() => {
+    setAutoAdvanceRemaining(null);
+    setScreenIdx(firstReadingScreenIdx);
+    setRemainingSeconds(readingLimitSeconds);
+    setIigStage('reading');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [firstReadingScreenIdx, readingLimitSeconds]);
+
+  const handleStartFromBriefing = useCallback(() => {
+    stopAudioCheck();
+    setAudioCheckStatus('idle');
+    if (hasListening) {
+      setScreenIdx(firstListeningScreenIdx);
+      setRemainingSeconds(listeningLimitSeconds);
+      setIigStage('listening');
+    } else if (hasReading) {
+      setScreenIdx(firstReadingScreenIdx);
+      setRemainingSeconds(readingLimitSeconds);
+      setIigStage('reading');
+    } else {
+      handleSubmitRef.current();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [
+    stopAudioCheck,
+    hasListening,
+    hasReading,
+    firstListeningScreenIdx,
+    firstReadingScreenIdx,
+    listeningLimitSeconds,
+    readingLimitSeconds,
+  ]);
+
+  const advanceFromListeningScreen = useCallback(
+    (expectedSessionKey?: string) => {
+      if (phaseRef.current !== 'active' || iigStageRef.current !== 'listening') {
+        return;
+      }
+      const activeKey = screenRef.current
+        ? `${session.id}:${screenRef.current.key}`
+        : null;
+      if (expectedSessionKey && activeKey !== expectedSessionKey) {
+        return;
+      }
+      clearAutoAdvanceTimer();
+      setAutoAdvanceRemaining(null);
+      const currIdx = screenIdxRef.current;
+      const nextIdx = currIdx + 1;
+      if (nextIdx <= lastListeningScreenIdx && screens[nextIdx]?.part <= 4) {
+        setScreenIdx(nextIdx);
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+      // Finished the last Listening screen!
+      if (hasReading) {
+        enterIigTransition();
+      } else {
+        handleSubmitRef.current();
+      }
+    },
+    [
+      session.id,
+      clearAutoAdvanceTimer,
+      lastListeningScreenIdx,
+      screens,
+      hasReading,
+      enterIigTransition,
+    ],
+  );
+
+  const advanceFromListeningRef = useRef(advanceFromListeningScreen);
   useEffect(() => {
-    if (phase !== 'active' || screens.length === 0) return;
+    advanceFromListeningRef.current = advanceFromListeningScreen;
+  }, [advanceFromListeningScreen]);
+
+  const handleListeningTimeoutRef = useRef(() => {});
+  useEffect(() => {
+    handleListeningTimeoutRef.current = () => {
+      clearAutoAdvanceTimer();
+      setAutoAdvanceRemaining(null);
+      if (hasReading) {
+        enterIigTransition();
+      } else {
+        handleSubmitRef.current();
+      }
+    };
+  }, [clearAutoAdvanceTimer, hasReading, enterIigTransition]);
+
+  // Auto-advance countdown (5s Part 1/2, 8s Part 3/4) after audio completes in IIG Listening.
+  const isAutoAdvancing = autoAdvanceRemaining !== null;
+  useEffect(() => {
+    if (!isIigListeningActive || !isAutoAdvancing) return;
+
+    const id = window.setInterval(() => {
+      setAutoAdvanceRemaining((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          const expectedKey = autoAdvanceExpectedKeyRef.current ?? undefined;
+          if (autoAdvanceFireTimerRef.current !== null) {
+            window.clearTimeout(autoAdvanceFireTimerRef.current);
+          }
+          autoAdvanceFireTimerRef.current = window.setTimeout(() => {
+            autoAdvanceFireTimerRef.current = null;
+            advanceFromListeningRef.current(expectedKey);
+          }, 0);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(id);
+  }, [isIigListeningActive, isAutoAdvancing]);
+
+  // Unified 1-second active timer (tracks elapsed time, per-screen speed, and section/exam countdown).
+  useEffect(() => {
+    if (!isExamTicking || screens.length === 0) return;
+
+    const hasCountdown = isIigCbt
+      ? (iigStage === 'listening' ? listeningLimitSeconds : readingLimitSeconds) !== null
+      : session.timeLimitSeconds !== null;
 
     const intervalId = window.setInterval(() => {
       totalElapsedRef.current += 1;
+      setElapsedDisplay(totalElapsedRef.current);
 
       const scr = screenRef.current;
       if (scr) {
         const allAnswered = scr.questions.every((q) =>
           Boolean(answersRef.current[q.id]),
         );
-        // In immediate-feedback practice, freeze timing once answered so reading explanations stays fair.
         const shouldCountScreen = !(session.immediateFeedback && allAnswered);
         if (shouldCountScreen) {
           const nextSec = (elapsedByScreenRef.current[scr.key] ?? 0) + 1;
@@ -415,11 +787,15 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         }
       }
 
-      if (session.timeLimitSeconds !== null) {
+      if (hasCountdown) {
         setRemainingSeconds((prev) => {
           if (prev === null) return null;
           if (prev <= 1) {
-            window.setTimeout(() => handleSubmitRef.current(), 0);
+            if (isIigCbt && iigStageRef.current === 'listening') {
+              window.setTimeout(() => handleListeningTimeoutRef.current(), 0);
+            } else {
+              window.setTimeout(() => handleSubmitRef.current(), 0);
+            }
             return 0;
           }
           return prev - 1;
@@ -428,16 +804,54 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     }, 1000);
 
     return () => window.clearInterval(intervalId);
-  }, [phase, screens.length, session.immediateFeedback, session.timeLimitSeconds]);
+  }, [
+    isExamTicking,
+    isIigCbt,
+    iigStage,
+    listeningLimitSeconds,
+    readingLimitSeconds,
+    screens.length,
+    session.immediateFeedback,
+    session.timeLimitSeconds,
+  ]);
 
   const answeredCount = useMemo(
     () => session.questions.filter((q) => Boolean(answers[q.id])).length,
     [session.questions, answers],
   );
 
+  const listeningAnsweredCount = useMemo(
+    () => listeningQuestions.filter((q) => Boolean(answers[q.id])).length,
+    [listeningQuestions, answers],
+  );
+
+  const isScreenLocked = useCallback(
+    (targetScreenIdx: number): boolean => {
+      if (phase !== 'active' || !isIigCbt) return false;
+      if (iigStage === 'listening') {
+        return targetScreenIdx !== screenIdx;
+      }
+      if (iigStage === 'reading') {
+        return (screens[targetScreenIdx]?.part ?? 0) <= 4;
+      }
+      return true;
+    },
+    [phase, isIigCbt, iigStage, screenIdx, screens],
+  );
+
+  const isQuestionLocked = useCallback(
+    (q: Question): boolean => {
+      const targetIdx = screenIndexByQuestionId[q.id];
+      if (targetIdx === undefined) return false;
+      return isScreenLocked(targetIdx);
+    },
+    [screenIndexByQuestionId, isScreenLocked],
+  );
+
   const selectChoice = useCallback(
     (q: Question, choiceKey: ChoiceKey) => {
       if (phase !== 'active') return;
+      if (isIigBriefing || isIigTransition) return;
       if (!q.choices.some((c) => c.key === choiceKey)) return;
       if (session.immediateFeedback && answers[q.id]) return;
 
@@ -451,10 +865,11 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         );
       }
     },
-    [phase, session.immediateFeedback, answers],
+    [phase, isIigBriefing, isIigTransition, session.immediateFeedback, answers],
   );
 
   const toggleFlagForScreen = useCallback(() => {
+    if (isIigListeningActive || isIigBriefing || isIigTransition) return;
     const scr = screenRef.current;
     if (!scr) return;
     setFlagged((prev) => {
@@ -469,49 +884,74 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       }
       return next;
     });
-  }, []);
+  }, [isIigListeningActive, isIigBriefing, isIigTransition]);
 
-  const toggleFlagQuestion = useCallback((questionId: string) => {
-    setFlagged((prev) => {
-      const next = new Set(prev);
-      if (next.has(questionId)) {
-        next.delete(questionId);
-      } else {
-        next.add(questionId);
-      }
-      return next;
-    });
-  }, []);
+  const toggleFlagQuestion = useCallback(
+    (questionId: string) => {
+      if (isIigListeningActive || isIigBriefing || isIigTransition) return;
+      setFlagged((prev) => {
+        const next = new Set(prev);
+        if (next.has(questionId)) {
+          next.delete(questionId);
+        } else {
+          next.add(questionId);
+        }
+        return next;
+      });
+    },
+    [isIigListeningActive, isIigBriefing, isIigTransition],
+  );
 
   const goToScreen = useCallback(
     (nextIdx: number) => {
-      const clamped = Math.max(0, Math.min(screens.length - 1, nextIdx));
+      if (isIigListeningActive) return;
+      const minIdx = isIigReadingActive ? firstReadingScreenIdx : 0;
+      const maxIdx = screens.length - 1;
+      const clamped = Math.max(minIdx, Math.min(maxIdx, nextIdx));
       setScreenIdx(clamped);
-      setPaletteOpen(false);
+      setMobileDrawerOpen(false);
+      setReviewModalOpen(false);
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [screens.length],
+    [isIigListeningActive, isIigReadingActive, firstReadingScreenIdx, screens.length],
   );
 
   const requestExit = useCallback(() => {
+    stopAudioCheck();
     if (
       phase === 'active' &&
       screens.length > 0 &&
-      (answeredCount > 0 || (session.timeLimitSeconds !== null && !session.immediateFeedback))
+      !isIigBriefing &&
+      (answeredCount > 0 || isExamTicking)
     ) {
       setConfirmExitOpen(true);
       return;
     }
     exitSession();
-  }, [phase, screens.length, answeredCount, session.timeLimitSeconds, session.immediateFeedback, exitSession]);
+  }, [
+    stopAudioCheck,
+    phase,
+    screens.length,
+    isIigBriefing,
+    answeredCount,
+    isExamTicking,
+    exitSession,
+  ]);
 
   const requestSubmit = useCallback(() => {
     if (submittedRef.current || phaseRef.current !== 'active') return;
+    if (isIigListeningActive) {
+      setConfirmSubmitStep(1);
+      setConfirmSubmitOpen(true);
+      return;
+    }
     const unanswered = session.questions.length - answeredCount;
-    const isTimedExam = session.timeLimitSeconds !== null && !session.immediateFeedback;
+    const isTimedExam =
+      (isIigCbt || session.timeLimitSeconds !== null) && !session.immediateFeedback;
     if (unanswered > 0 || isTimedExam) {
+      setConfirmSubmitStep(1);
       setConfirmSubmitOpen(true);
       return;
     }
@@ -519,26 +959,47 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   }, [
     answeredCount,
     handleSubmit,
+    isIigCbt,
+    isIigListeningActive,
     session.immediateFeedback,
     session.questions.length,
     session.timeLimitSeconds,
   ]);
 
-  // Keyboard shortcuts
+  const handleReturnToLibrary = useCallback(() => {
+    stopAudioCheck();
+    setSelectedTestId(null);
+    setActiveTab('library');
+    exitSession();
+  }, [stopAudioCheck, setSelectedTestId, setActiveTab, exitSession]);
+
+  // Keyboard shortcuts (strictly locks ArrowLeft / P / F during IIG Listening)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (confirmSubmitOpen) {
           setConfirmSubmitOpen(false);
+          setConfirmSubmitStep(1);
         } else if (confirmExitOpen) {
           setConfirmExitOpen(false);
-        } else if (paletteOpen) {
-          setPaletteOpen(false);
+        } else if (reviewModalOpen) {
+          setReviewModalOpen(false);
+        } else if (mobileDrawerOpen) {
+          setMobileDrawerOpen(false);
         }
         return;
       }
 
-      if (phase === 'report' || confirmExitOpen || confirmSubmitOpen) return;
+      if (
+        phase === 'report' ||
+        isIigBriefing ||
+        isIigTransition ||
+        confirmExitOpen ||
+        confirmSubmitOpen ||
+        reviewModalOpen
+      ) {
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
 
@@ -547,15 +1008,23 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
       if (key === 'ArrowRight' || lower === 'n') {
         event.preventDefault();
-        goToScreen(screenIdx + 1);
+        if (isIigListeningActive) {
+          advanceFromListeningScreen();
+        } else {
+          goToScreen(screenIdx + 1);
+        }
         return;
       }
+
       if (key === 'ArrowLeft' || lower === 'p') {
+        if (isIigListeningActive) return;
         event.preventDefault();
         goToScreen(screenIdx - 1);
         return;
       }
+
       if (lower === 'f') {
+        if (isIigListeningActive) return;
         event.preventDefault();
         toggleFlagForScreen();
         return;
@@ -585,10 +1054,15 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   }, [
     confirmExitOpen,
     confirmSubmitOpen,
-    paletteOpen,
+    reviewModalOpen,
+    mobileDrawerOpen,
     phase,
+    isIigBriefing,
+    isIigTransition,
+    isIigListeningActive,
     screenIdx,
     currentScreen,
+    advanceFromListeningScreen,
     goToScreen,
     toggleFlagForScreen,
     selectChoice,
@@ -600,35 +1074,47 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     setFontSize(FONT_SIZES[nextIdx]);
   };
 
+  const handleIigPlaybackDone = useCallback(
+    (completedSessionKey: string, qPart: PartNumber) => {
+      setStrictPlayedKeys((prev) => new Set(prev).add(completedSessionKey));
+      if (!isIigListeningActive) return;
+      if (autoAdvanceStartedKeysRef.current.has(completedSessionKey)) return;
+      autoAdvanceStartedKeysRef.current.add(completedSessionKey);
+      autoAdvanceExpectedKeyRef.current = completedSessionKey;
+      const delaySec = qPart === 1 || qPart === 2 ? 5 : 8;
+      setAutoAdvanceRemaining(delaySec);
+    },
+    [isIigListeningActive],
+  );
+
   // Report statistics memoized cleanly
   const reportStats = useMemo(() => {
     if (!submittedAttempt) return null;
     const total = submittedAttempt.answers.length;
     const correct = submittedAttempt.answers.filter((a) => a.correct).length;
+    const skipped = submittedAttempt.answers.filter((a) => a.selected === null).length;
+    const wrong = total - correct - skipped;
     const accuracyPct = total > 0 ? Math.round((correct / total) * 100) : 0;
 
-    const partOrder: PartNumber[] = [1, 2, 3, 4, 5, 6, 7];
-    const partBreakdown = partOrder
-      .map((part) => {
-        const items = submittedAttempt.answers.filter((a) => a.part === part);
-        if (items.length === 0) return null;
-        const pCorrect = items.filter((a) => a.correct).length;
-        const pTotal = items.length;
-        const pPct = Math.round((pCorrect / pTotal) * 100);
-        const avgSec =
-          Math.round(
-            (items.reduce((s, a) => s + a.secondsSpent, 0) / pTotal) * 10,
-          ) / 10;
-        return {
-          part,
-          correct: pCorrect,
-          total: pTotal,
-          accuracyPct: pPct,
-          targetPct: PART_TARGET_ACCURACY[part],
-          avgSec,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+    const partBreakdown = PART_ORDER.map((part) => {
+      const items = submittedAttempt.answers.filter((a) => a.part === part);
+      if (items.length === 0) return null;
+      const pCorrect = items.filter((a) => a.correct).length;
+      const pTotal = items.length;
+      const pPct = Math.round((pCorrect / pTotal) * 100);
+      const avgSec =
+        Math.round(
+          (items.reduce((s, a) => s + a.secondsSpent, 0) / pTotal) * 10,
+        ) / 10;
+      return {
+        part,
+        correct: pCorrect,
+        total: pTotal,
+        accuracyPct: pPct,
+        targetPct: PART_TARGET_ACCURACY[part],
+        avgSec,
+      };
+    }).filter((x): x is NonNullable<typeof x> => x !== null);
 
     const trapMap = new Map<TrapType, { total: number; wrong: number }>();
     for (const ans of submittedAttempt.answers) {
@@ -658,6 +1144,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     return {
       total,
       correct,
+      wrong,
+      skipped,
       accuracyPct,
       partBreakdown,
       weakestTraps,
@@ -666,6 +1154,30 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       p7Stat,
     };
   }, [submittedAttempt, session.questions]);
+
+  // Review Overview modal question list (Reading-only in IIG Reading stage; full list in Study4/Review)
+  const reviewModalQuestions = useMemo(() => {
+    if (isIigReadingActive) return readingQuestions;
+    return session.questions;
+  }, [isIigReadingActive, readingQuestions, session.questions]);
+
+  const reviewModalCounts = useMemo(() => {
+    let unanswered = 0;
+    let flaggedCount = 0;
+    for (const q of reviewModalQuestions) {
+      if (!answers[q.id]) unanswered += 1;
+      if (flagged.has(q.id)) flaggedCount += 1;
+    }
+    return { total: reviewModalQuestions.length, unanswered, flagged: flaggedCount };
+  }, [reviewModalQuestions, answers, flagged]);
+
+  const filteredReviewModalQuestions = useMemo(() => {
+    return reviewModalQuestions.filter((q) => {
+      if (reviewModalFilter === 'unanswered') return !answers[q.id];
+      if (reviewModalFilter === 'flagged') return flagged.has(q.id);
+      return true;
+    });
+  }, [reviewModalQuestions, reviewModalFilter, answers, flagged]);
 
   // Empty session fallback
   if (screens.length === 0) {
@@ -692,118 +1204,518 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     );
   }
 
-  // ==================== POST-SESSION 990 REPORT ====================
+  // ==================== IIG STAGE 1: PRE-TEST AUDIO CHECK & BRIEFING ====================
+  if (isIigBriefing) {
+    return (
+      <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+        <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+          <div className="mx-auto flex h-14 max-w-[960px] items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex shrink-0 items-center rounded-md bg-[var(--accent)] px-2 py-0.5 font-score text-[11px] font-bold text-[var(--accent-ink)]">
+                IIG CBT
+              </span>
+              <h1 className="truncate text-[14.5px] font-bold text-[var(--ink)]">
+                {session.title}
+              </h1>
+            </div>
+            <button
+              type="button"
+              onClick={requestExit}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={2} />
+              Quay lại
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-[820px] px-4 py-8 sm:px-6 sm:py-10 space-y-6">
+          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 space-y-6">
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--accent)]">
+                <ShieldCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                Mô phỏng phòng thi máy tính IIG Việt Nam
+              </span>
+              <h2 className="text-[22px] sm:text-[26px] font-bold leading-snug text-[var(--ink)]">
+                Kiểm tra tai nghe &amp; Hướng dẫn trước khi bắt đầu
+              </h2>
+              <p className="text-[14px] leading-relaxed text-[var(--muted)]">
+                Đồng hồ tính giờ chỉ bắt đầu chạy sau khi bạn nhấn nút bắt đầu bên dưới. Hãy kiểm tra âm lượng tai nghe trước khi vào bài thi.
+              </p>
+            </div>
+
+            {/* Audio check card */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <Headphones className="h-5 w-5" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[14.5px] font-bold text-[var(--ink)]">
+                      Kiểm tra âm thanh &amp; tai nghe
+                    </div>
+                    <div className="text-[12.5px] text-[var(--muted)]">
+                      Phát chuông kiểm tra và câu đọc mẫu tiếng Anh ở tốc độ 1.0x.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRunAudioCheck}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-4 py-2 text-[13px] font-bold text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+                  >
+                    <Volume2 className="h-4 w-4" strokeWidth={2} />
+                    Kiểm tra tai nghe &amp; âm lượng
+                  </button>
+                  {audioCheckStatus === 'playing' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopAudioCheck();
+                        setAudioCheckStatus('idle');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+                    >
+                      <VolumeX className="h-4 w-4" strokeWidth={2} />
+                      Dừng
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {audioCheckStatus === 'playing' && (
+                <div className="flex items-center gap-2.5 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--accent)]">
+                  <div aria-hidden="true" className="flex h-4 items-end gap-[2.5px]">
+                    <span className="iig-wave-bar h-4 w-[3px] rounded-full bg-[var(--accent)]" />
+                    <span
+                      className="iig-wave-bar h-4 w-[3px] rounded-full bg-[var(--accent)]"
+                      style={{ animationDelay: '180ms' }}
+                    />
+                    <span
+                      className="iig-wave-bar h-4 w-[3px] rounded-full bg-[var(--accent)]"
+                      style={{ animationDelay: '320ms' }}
+                    />
+                  </div>
+                  <span>Đang phát âm kiểm tra: &ldquo;{AUDIO_CHECK_SENTENCE}&rdquo;</span>
+                </div>
+              )}
+
+              {audioCheckStatus === 'ok' && (
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--ok-border)] bg-[var(--ok-bg)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--ok-text)]">
+                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0" strokeWidth={2.2} />
+                  <span>Âm thanh hoạt động bình thường. Bạn đã sẵn sàng làm bài!</span>
+                </div>
+              )}
+
+              {audioCheckStatus === 'unavailable' && (
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--warn-text)]">
+                  <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
+                  <span>Trình duyệt chưa hỗ trợ phát giọng mẫu. Khi vào bài vẫn sẽ thử phát audio gốc MP3.</span>
+                </div>
+              )}
+            </div>
+
+            {/* 2-part IIG exam structure box */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div
+                className={`rounded-xl border p-4 sm:p-5 space-y-2.5 ${
+                  hasListening
+                    ? 'border-[var(--border)] bg-[var(--surface)]'
+                    : 'border-dashed border-[var(--border)] bg-[var(--bg)] opacity-60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[var(--ink)]">
+                    <Headphones className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+                    Phần 1: Listening
+                  </span>
+                  <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-score text-[11px] font-bold text-[var(--accent)]">
+                    {hasListening
+                      ? `${formatMinutesLabel(listeningLimitSeconds)} · ${listeningQuestions.length} câu`
+                      : 'Không có'}
+                  </span>
+                </div>
+                {hasListening ? (
+                  <ul className="space-y-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
+                    <li>• Audio phát tự động <strong className="text-[var(--ink)]">1 lượt duy nhất</strong> (1.0x).</li>
+                    <li>• Tự chuyển câu sau <strong className="text-[var(--ink)]">5 giây</strong> (Part 1–2) hoặc <strong className="text-[var(--ink)]">8 giây</strong> (Part 3–4).</li>
+                    <li>• <strong className="text-[var(--ink)]">KHÔNG thể quay lại</strong> sửa câu trước, không gắn cờ Review.</li>
+                    <li>• Part 1–2 ẩn toàn bộ chữ phương án A–D / A–C.</li>
+                  </ul>
+                ) : (
+                  <p className="text-[12.5px] text-[var(--muted)]">
+                    Bộ đề này chỉ gồm phần Reading, hệ thống sẽ chuyển thẳng vào phần Đọc.
+                  </p>
+                )}
+              </div>
+
+              <div
+                className={`rounded-xl border p-4 sm:p-5 space-y-2.5 ${
+                  hasReading
+                    ? 'border-[var(--border)] bg-[var(--surface)]'
+                    : 'border-dashed border-[var(--border)] bg-[var(--bg)] opacity-60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[var(--ink)]">
+                    <BookOpenCheck className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+                    Phần 2: Reading
+                  </span>
+                  <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-score text-[11px] font-bold text-[var(--accent)]">
+                    {hasReading
+                      ? `${formatMinutesLabel(readingLimitSeconds)} · ${readingQuestions.length} câu`
+                      : 'Không có'}
+                  </span>
+                </div>
+                {hasReading ? (
+                  <ul className="space-y-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
+                    <li>• Tách riêng đồng hồ Đọc sau khi khóa Listening.</li>
+                    <li>• Tự do di chuyển qua lại giữa <strong className="text-[var(--ink)]">Part 5, 6, 7</strong>.</li>
+                    <li>• Hỗ trợ <strong className="text-[var(--ink)]">Mark for Review</strong> và bảng tổng quan lọc câu.</li>
+                    <li>• Không bật bút đánh dấu văn bản (đúng chuẩn IIG CBT).</li>
+                  </ul>
+                ) : (
+                  <p className="text-[12.5px] text-[var(--muted)]">
+                    Bộ đề này chỉ gồm phần Listening, nộp bài tự động khi hết phần Nghe.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Footer buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-5">
+              <button
+                type="button"
+                onClick={requestExit}
+                className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-[13.5px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" strokeWidth={2} />
+                Quay lại
+              </button>
+
+              <button
+                type="button"
+                onClick={handleStartFromBriefing}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3 text-[14.5px] font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                {hasListening ? 'BẮT ĐẦU PHẦN LISTENING' : 'BẮT ĐẦU PHẦN READING'}
+                <ArrowRight className="h-4.5 w-4.5" strokeWidth={2.2} />
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  // ==================== IIG STAGE 3: TRANSITION (LISTENING LOCKED -> READING) ====================
+  if (isIigTransition) {
+    return (
+      <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
+        <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+          <div className="mx-auto flex h-14 max-w-[960px] items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex shrink-0 items-center rounded-md bg-[var(--accent)] px-2 py-0.5 font-score text-[11px] font-bold text-[var(--accent-ink)]">
+                IIG CBT
+              </span>
+              <h1 className="truncate text-[14.5px] font-bold text-[var(--ink)]">
+                {session.title}
+              </h1>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-4 py-12 sm:px-6">
+          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-7 sm:p-9 text-center space-y-6">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]">
+              <Lock className="h-7 w-7" strokeWidth={2} />
+            </div>
+
+            <div className="space-y-2">
+              <span className="inline-flex items-center rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--muted)]">
+                Hoàn thành phần Listening — Chuẩn bị vào Reading
+              </span>
+              <h2 className="text-[22px] font-bold text-[var(--ink)]">
+                Bạn đã hoàn thành phần Listening (đã khóa đáp án).
+              </h2>
+              <p className="mx-auto max-w-[52ch] text-[14px] leading-relaxed text-[var(--muted)]">
+                Đáp án phần Nghe đã được khóa vĩnh viễn theo đúng quy chế IIG CBT. Đồng hồ phần Reading chưa bắt đầu chạy cho tới khi bạn nhấn nút bên dưới.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-left">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+                <div className="text-[12px] font-semibold text-[var(--muted)]">
+                  Listening đã trả lời
+                </div>
+                <div className="mt-1 font-score text-[24px] font-bold text-[var(--ink)]">
+                  {listeningAnsweredCount} / {listeningQuestions.length}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+                <div className="text-[12px] font-semibold text-[var(--muted)]">
+                  Thời gian Reading
+                </div>
+                <div className="mt-1 font-score text-[24px] font-bold text-[var(--accent)]">
+                  {formatMinutesLabel(readingLimitSeconds)}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={enterIigReading}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3 text-[14.5px] font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                BẮT ĐẦU PHẦN READING
+                <ArrowRight className="h-4.5 w-4.5" strokeWidth={2.2} />
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  // ==================== POST-SESSION STUDY4 + IIG INSTANT RESULT SCREEN ====================
   if (phase === 'report' && submittedAttempt && reportStats) {
     const hasBothSections =
       submittedAttempt.scaledListening !== undefined &&
       submittedAttempt.scaledReading !== undefined &&
       submittedAttempt.scaledTotal !== undefined;
+    const totalDelta = hasBothSections
+      ? submittedAttempt.scaledTotal! - state.targetScore
+      : null;
+
+    const filteredAnswerItems = session.questions
+      .map((q, idx) => ({
+        q,
+        num: idx + 1,
+        ans: submittedAttempt.answers.find((a) => a.questionId === q.id),
+      }))
+      .filter(({ ans }) => {
+        if (reportKeyFilter === 'correct') return Boolean(ans?.correct);
+        if (reportKeyFilter === 'wrong') return Boolean(ans && ans.selected !== null && !ans.correct);
+        if (reportKeyFilter === 'skipped') return !ans || ans.selected === null;
+        return true;
+      });
+
+    const toggleExpandReportQ = (qid: string) => {
+      setExpandedReportQIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(qid)) next.delete(qid);
+        else next.add(qid);
+        return next;
+      });
+    };
+
+    const jumpToReviewQuestion = (qid: string) => {
+      const idx = screenIndexByQuestionId[qid] ?? 0;
+      setScreenIdx(idx);
+      setPhase('review');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    };
 
     return (
-      <div className="min-h-screen bg-[var(--bg)] pb-14">
+      <div className="min-h-screen bg-[var(--bg)] pb-14 text-[var(--ink)]">
         <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]">
-          <div className="mx-auto flex h-14 max-w-[1080px] items-center justify-between gap-3 px-4 sm:px-6">
-            <div className="min-w-0">
+          <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex items-center gap-2 min-w-0">
+              {session.examFormat === 'iig-cbt' && (
+                <span className="shrink-0 rounded bg-[var(--accent)] px-1.5 py-0.5 font-score text-[10.5px] font-bold text-[var(--accent-ink)]">
+                  IIG CBT
+                </span>
+              )}
               <div className="truncate text-[14.5px] font-bold text-[var(--ink)]">
-                Báo cáo phiên học · {session.title}
+                Kết quả bài thi · {session.title}
               </div>
             </div>
             <button
               type="button"
-              onClick={exitSession}
+              onClick={handleReturnToLibrary}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
               <Home className="h-4 w-4" strokeWidth={1.8} />
-              Về trang chính
+              Thư viện đề thi
             </button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1000px] space-y-6 px-4 pt-6 sm:px-6">
-          {/* Hero Score Card */}
-          <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--accent)]">
-                Hoàn thành phiên học
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 font-score text-[11.5px] text-[var(--muted)]">
-                <Clock className="h-3.5 w-3.5" strokeWidth={1.8} />
-                {formatDurationHuman(submittedAttempt.durationSeconds)}
-              </span>
-              {session.roadmapDay && (
-                <span className="rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--ok-text)]">
-                  Đã đánh dấu xong Ngày {session.roadmapDay}
+        <main className="mx-auto max-w-[1060px] space-y-6 px-4 pt-6 sm:px-6">
+          {/* IIG-Style Score Banner */}
+          <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--accent)]">
+                  {hasBothSections
+                    ? session.examFormat === 'iig-cbt'
+                      ? 'Báo cáo điểm quy đổi IIG CBT (990)'
+                      : 'Báo cáo điểm quy đổi ước tính (990)'
+                    : 'Báo cáo luyện tập (theo % chính xác)'}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 font-score text-[11.5px] text-[var(--muted)]">
+                  <Clock className="h-3.5 w-3.5" strokeWidth={1.8} />
+                  {formatDurationHuman(submittedAttempt.durationSeconds)}
+                </span>
+                {session.roadmapDay && (
+                  <span className="rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--ok-text)]">
+                    Đã đánh dấu xong Ngày {session.roadmapDay}
+                  </span>
+                )}
+              </div>
+
+              {totalDelta !== null && (
+                <span
+                  className={`rounded-md border px-2.5 py-1 font-score text-[12px] font-bold ${
+                    totalDelta >= 0
+                      ? 'border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]'
+                      : 'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]'
+                  }`}
+                >
+                  {totalDelta >= 0
+                    ? `Vượt mốc ${state.targetScore} (+${totalDelta}đ)`
+                    : `Còn ${Math.abs(totalDelta)}đ để đạt mốc ${state.targetScore}`}
                 </span>
               )}
             </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-12 md:items-center">
-              <div className="md:col-span-5 space-y-1">
-                <div className="text-[12.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {hasBothSections ? (
+                <>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5">
+                    <div className="text-[12px] font-semibold text-[var(--muted)]">
+                      Listening
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="font-score text-[34px] font-bold leading-none text-[var(--ink)]">
+                        {submittedAttempt.scaledListening}
+                      </span>
+                      <span className="font-score text-[15px] text-[var(--muted)]">/ 495</span>
+                    </div>
+                    <div className="mt-2 font-score text-[11.5px] text-[var(--muted)]">
+                      Mốc mục tiêu: 385
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5">
+                    <div className="text-[12px] font-semibold text-[var(--muted)]">
+                      Reading
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="font-score text-[34px] font-bold leading-none text-[var(--ink)]">
+                        {submittedAttempt.scaledReading}
+                      </span>
+                      <span className="font-score text-[15px] text-[var(--muted)]">/ 495</span>
+                    </div>
+                    <div className="mt-2 font-score text-[11.5px] text-[var(--muted)]">
+                      Mốc mục tiêu: 315
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border-2 border-[var(--accent)] bg-[var(--accent-soft)] p-4 sm:p-5">
+                    <div className="text-[12px] font-bold text-[var(--accent)]">
+                      Tổng điểm quy đổi
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="font-score text-[38px] font-bold leading-none text-[var(--ink)]">
+                        {submittedAttempt.scaledTotal}
+                      </span>
+                      <span className="font-score text-[15px] text-[var(--muted)]">/ 990</span>
+                    </div>
+                    <div className="mt-2 font-score text-[11.5px] font-semibold text-[var(--accent)]">
+                      Mục tiêu cá nhân: {state.targetScore}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border-2 border-[var(--accent)] bg-[var(--accent-soft)] p-4 sm:p-5 md:col-span-2">
+                    <div className="text-[12px] font-bold text-[var(--accent)]">
+                      Độ chính xác phần luyện tập
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-2.5">
+                      <span className="font-score text-[38px] font-bold leading-none text-[var(--ink)]">
+                        {reportStats.accuracyPct}%
+                      </span>
+                      <span className="font-score text-[15px] text-[var(--muted)]">
+                        ({reportStats.correct} / {reportStats.total} câu đúng)
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[12.5px] text-[var(--muted)]">
+                      Phiên chỉ gồm 1 kỹ năng nên hiển thị % chính xác thay vì điểm quy đổi 990.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5">
+                    <div className="text-[12px] font-semibold text-[var(--muted)]">
+                      {submittedAttempt.scaledListening !== undefined
+                        ? 'Listening ước tính'
+                        : 'Reading ước tính'}
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="font-score text-[32px] font-bold leading-none text-[var(--ink)]">
+                        {submittedAttempt.scaledListening ?? submittedAttempt.scaledReading ?? '—'}
+                      </span>
+                      <span className="font-score text-[14px] text-[var(--muted)]">/ 495</span>
+                    </div>
+                    <div className="mt-2 font-score text-[11.5px] text-[var(--muted)]">
+                      {submittedAttempt.scaledListening !== undefined
+                        ? 'Mốc mục tiêu: 385'
+                        : 'Mốc mục tiêu: 315'}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Study4 4-box Metric Strip */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3">
+                <div className="text-[11.5px] font-semibold text-[var(--muted)]">
+                  Kết quả làm bài
+                </div>
+                <div className="mt-1 font-score text-[20px] font-bold text-[var(--ink)]">
+                  {reportStats.correct}/{reportStats.total}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3">
+                <div className="text-[11.5px] font-semibold text-[var(--muted)]">
                   Độ chính xác
                 </div>
-                <div className="flex items-baseline gap-2.5">
-                  <span className="font-score text-[44px] font-bold leading-none text-[var(--ink)]">
-                    {reportStats.accuracyPct}%
-                  </span>
-                  <span className="font-score text-[16px] text-[var(--muted)]">
-                    ({reportStats.correct} / {reportStats.total} câu)
-                  </span>
+                <div className="mt-1 font-score text-[20px] font-bold text-[var(--accent)]">
+                  {reportStats.accuracyPct}%
                 </div>
-                <p className="pt-1 text-[13px] text-[var(--muted)]">
-                  {reportStats.wrongQuestions.length === 0
-                    ? 'Tuyệt vời! Bạn không sai câu nào trong phiên này.'
-                    : `Còn ${reportStats.wrongQuestions.length} câu sai đã tự động đưa vào Sổ lỗi.`}
-                </p>
               </div>
-
-              <div className="md:col-span-7 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {hasBothSections && (
-                  <div className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5">
-                    <div className="text-[11.5px] font-semibold text-[var(--accent)]">
-                      Điểm quy đổi (990)
-                    </div>
-                    <div className="mt-1 font-score text-[28px] font-bold leading-tight text-[var(--ink)]">
-                      {submittedAttempt.scaledTotal}
-                    </div>
-                    <div className="font-score text-[11.5px] text-[var(--muted)]">
-                      Mục tiêu: 700
-                    </div>
-                  </div>
-                )}
-
-                {submittedAttempt.scaledListening !== undefined && (
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                    <div className="text-[11.5px] font-semibold text-[var(--muted)]">
-                      Listening (495)
-                    </div>
-                    <div className="mt-1 font-score text-[24px] font-bold leading-tight text-[var(--ink)]">
-                      {submittedAttempt.scaledListening}
-                    </div>
-                    <div className="font-score text-[11.5px] text-[var(--muted)]">
-                      Mục tiêu: 385
-                    </div>
-                  </div>
-                )}
-
-                {submittedAttempt.scaledReading !== undefined && (
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                    <div className="text-[11.5px] font-semibold text-[var(--muted)]">
-                      Reading (495)
-                    </div>
-                    <div className="mt-1 font-score text-[24px] font-bold leading-tight text-[var(--ink)]">
-                      {submittedAttempt.scaledReading}
-                    </div>
-                    <div className="font-score text-[11.5px] text-[var(--muted)]">
-                      Mục tiêu: 315
-                    </div>
-                  </div>
-                )}
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3">
+                <div className="text-[11.5px] font-semibold text-[var(--muted)]">
+                  Thời gian hoàn thành
+                </div>
+                <div className="mt-1 font-score text-[20px] font-bold text-[var(--ink)]">
+                  {formatDurationHuman(submittedAttempt.durationSeconds)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3">
+                <div className="text-[11.5px] font-semibold text-[var(--muted)]">
+                  Đúng / Sai / Bỏ qua
+                </div>
+                <div className="mt-1 font-score text-[18px] font-bold">
+                  <span className="text-[var(--ok-text)]">{reportStats.correct}</span>
+                  <span className="mx-1 text-[var(--muted)]">/</span>
+                  <span className="text-[var(--err-text)]">{reportStats.wrong}</span>
+                  <span className="mx-1 text-[var(--muted)]">/</span>
+                  <span className="text-[var(--muted)]">{reportStats.skipped}</span>
+                </div>
               </div>
             </div>
 
             {/* Action buttons */}
-            <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-5">
+            <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-5">
               <button
                 type="button"
                 onClick={() => {
@@ -816,7 +1728,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
                 className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-[14px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
                 <Eye className="h-4 w-4" strokeWidth={2} />
-                Xem chi tiết &amp; Chữa bài
+                Xem chi tiết &amp; Chữa bài (từng màn hình)
               </button>
 
               {reportStats.wrongQuestions.length > 0 && (
@@ -836,74 +1748,97 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
               <button
                 type="button"
-                onClick={exitSession}
+                onClick={handleReturnToLibrary}
                 className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-[14px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <Home className="h-4 w-4" strokeWidth={1.8} />
-                Về trang chính
+                Quay lại Thư viện đề thi
               </button>
             </div>
           </section>
 
-          {/* Per-Part breakdown + Pace + Weakest traps */}
+          {/* Per-Part Analysis Table + Weak Traps & Pace */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 lg:col-span-7">
-              <h2 className="text-[15px] font-bold text-[var(--ink)]">
-                Hiệu suất theo từng Part (so với mốc 700)
-              </h2>
-              <div className="mt-4 space-y-3.5">
-                {reportStats.partBreakdown.map((item) => {
-                  const meetsTarget = item.accuracyPct >= item.targetPct;
-                  return (
-                    <div key={item.part} className="space-y-1.5">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
-                        <span className="font-semibold text-[var(--ink)]">
-                          Part {item.part} · {PART_SHORT_NAMES[item.part]}
-                        </span>
-                        <span className="font-score text-[12px] text-[var(--muted)]">
-                          <strong
+            <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden lg:col-span-8">
+              <div className="border-b border-[var(--border)] px-5 py-4">
+                <h2 className="text-[15px] font-bold text-[var(--ink)]">
+                  Phân tích theo từng Part (1–7)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-[13px]">
+                  <thead>
+                    <tr className="bg-[var(--surface-subtle)] text-[11.5px] font-bold uppercase tracking-wide text-[var(--muted)]">
+                      <th scope="col" className="px-4 py-2.5">Part</th>
+                      <th scope="col" className="px-3 py-2.5 text-right">Đúng</th>
+                      <th scope="col" className="px-3 py-2.5 text-right">Chính xác</th>
+                      <th scope="col" className="px-3 py-2.5 text-right">Mốc 700</th>
+                      <th scope="col" className="px-3 py-2.5 text-right">TB/câu</th>
+                      <th scope="col" className="px-4 py-2.5 w-[120px] hidden sm:table-cell">Tiến độ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {reportStats.partBreakdown.map((item) => {
+                      const meetsTarget = item.accuracyPct >= item.targetPct;
+                      return (
+                        <tr key={item.part} className="hover:bg-[var(--bg)]/60">
+                          <td className="px-4 py-3 font-semibold text-[var(--ink)]">
+                            Part {item.part}{' '}
+                            <span className="font-normal text-[var(--muted)]">
+                              · {PART_META_VI[item.part].name}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-right font-score text-[var(--ink)] whitespace-nowrap">
+                            {item.correct}/{item.total}
+                          </td>
+                          <td
+                            className="px-3 py-3 text-right font-score font-bold whitespace-nowrap"
                             style={{
                               color: meetsTarget ? 'var(--ok-text)' : 'var(--err-text)',
                             }}
                           >
                             {item.accuracyPct}%
-                          </strong>{' '}
-                          ({item.correct}/{item.total}) · Mốc ≥{item.targetPct}% · TB{' '}
-                          {item.avgSec}s/câu
-                        </span>
-                      </div>
-                      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${item.accuracyPct}%`,
-                            backgroundColor: meetsTarget
-                              ? 'var(--ok-border)'
-                              : 'var(--accent)',
-                          }}
-                        />
-                        <span
-                          aria-hidden="true"
-                          title={`Mốc 700: ${item.targetPct}%`}
-                          className="absolute inset-y-0 w-[2px] bg-[var(--ink)]/50"
-                          style={{ left: `${item.targetPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+                          </td>
+                          <td className="px-3 py-3 text-right font-score text-[var(--muted)] whitespace-nowrap">
+                            ≥{item.targetPct}%
+                          </td>
+                          <td className="px-3 py-3 text-right font-score text-[var(--muted)] whitespace-nowrap">
+                            {item.avgSec}s
+                          </td>
+                          <td className="px-4 py-3 hidden sm:table-cell">
+                            <div className="relative h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                              <div
+                                className="h-full rounded-full"
+                                style={{
+                                  width: `${item.accuracyPct}%`,
+                                  backgroundColor: meetsTarget
+                                    ? 'var(--ok-border)'
+                                    : 'var(--accent)',
+                                }}
+                              />
+                              <span
+                                aria-hidden="true"
+                                className="absolute inset-y-0 w-[2px] bg-[var(--ink)]/50"
+                                style={{ left: `${item.targetPct}%` }}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </section>
 
-            <div className="space-y-5 lg:col-span-5">
-              {/* Pace card */}
+            <div className="space-y-5 lg:col-span-4">
               {(reportStats.p5Stat || reportStats.p7Stat) && (
                 <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
                   <div className="flex items-center gap-2 text-[14.5px] font-bold text-[var(--ink)]">
                     <Gauge className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
                     Tốc độ làm bài Reading
                   </div>
-                  <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                  <div className="mt-3.5 space-y-2.5">
                     {reportStats.p5Stat && (
                       <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
                         <div>
@@ -925,7 +1860,6 @@ export function SessionRunner({ session }: SessionRunnerProps) {
                         </span>
                       </div>
                     )}
-
                     {reportStats.p7Stat && (
                       <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
                         <div>
@@ -951,7 +1885,6 @@ export function SessionRunner({ session }: SessionRunnerProps) {
                 </section>
               )}
 
-              {/* Weakest traps */}
               <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
                 <h2 className="text-[14.5px] font-bold text-[var(--ink)]">
                   Dạng bẫy sai nhiều nhất
@@ -980,12 +1913,184 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               </section>
             </div>
           </div>
+
+          {/* Study4 Quick Answer Key & Inline Expandable Detail List */}
+          <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[15.5px] font-bold text-[var(--ink)]">
+                  Đáp án nhanh &amp; Giải thích chi tiết
+                </h2>
+                <p className="text-[12.5px] text-[var(--muted)]">
+                  Bấm <strong className="text-[var(--ink)]">Chi tiết</strong> để xem giải thích ngay tại đây hoặc nhảy tới câu chữa đầy đủ.
+                </p>
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="Lọc đáp án"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {(
+                  [
+                    { id: 'all', label: `Tất cả (${reportStats.total})` },
+                    { id: 'correct', label: `Đúng (${reportStats.correct})` },
+                    { id: 'wrong', label: `Sai (${reportStats.wrong})` },
+                    { id: 'skipped', label: `Bỏ qua (${reportStats.skipped})` },
+                  ] as const
+                ).map((tab) => {
+                  const active = reportKeyFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setReportKeyFilter(tab.id)}
+                      className={`rounded-lg border px-3 py-1 text-[12px] font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {filteredAnswerItems.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)] px-4 py-8 text-center text-[13px] text-[var(--muted)]">
+                Không có câu hỏi nào ở nhóm lọc này.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {filteredAnswerItems.map(({ q, num, ans }) => {
+                  const isExpanded = expandedReportQIds.has(q.id);
+                  const picked = ans?.selected ?? null;
+                  const isCorrect = Boolean(ans?.correct);
+                  const isSkipped = picked === null;
+
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--bg)] overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0 text-[12.5px]">
+                          <span
+                            className={`inline-flex h-6 min-w-[26px] shrink-0 items-center justify-center rounded-md px-1.5 font-score text-[11.5px] font-bold ${
+                              isSkipped
+                                ? 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                                : isCorrect
+                                  ? 'bg-[var(--ok-bg)] text-[var(--ok-text)] border border-[var(--ok-border)]'
+                                  : 'bg-[var(--err-bg)] text-[var(--err-text)] border border-[var(--err-border)]'
+                            }`}
+                          >
+                            {num}
+                          </span>
+                          <span className="text-[var(--ink)]">
+                            Đáp án đúng: <strong className="font-score text-[var(--accent)]">{q.answer}</strong>
+                          </span>
+                          <span className="text-[var(--muted)]">·</span>
+                          <span
+                            className={`font-medium ${
+                              isSkipped
+                                ? 'text-[var(--muted)]'
+                                : isCorrect
+                                  ? 'text-[var(--ok-text)]'
+                                  : 'text-[var(--err-text)]'
+                            }`}
+                          >
+                            {isSkipped ? (
+                              'Chưa chọn'
+                            ) : (
+                              <>
+                                Bạn chọn: <strong className="font-score">{picked}</strong>{' '}
+                                {isCorrect ? '✓' : '✗'}
+                              </>
+                            )}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandReportQ(q.id)}
+                          aria-expanded={isExpanded}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11.5px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+                        >
+                          Chi tiết
+                          {isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                          )}
+                        </button>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 space-y-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-semibold text-[var(--muted)]">
+                              Part {q.part} · {PART_META_VI[q.part].name}
+                            </span>
+                            <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-medium text-[var(--muted)]">
+                              {TRAP_LABELS_VI[q.trapType]}
+                            </span>
+                          </div>
+
+                          {q.prompt && (
+                            <p className="text-[13px] font-semibold text-[var(--ink)] leading-snug">
+                              {q.prompt}
+                            </p>
+                          )}
+
+                          <p className="text-[13px] leading-relaxed text-[var(--ink)]">
+                            {renderExplanationText(q.vnExplanation)}
+                          </p>
+
+                          {q.paraphrasePairs && q.paraphrasePairs.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {q.paraphrasePairs.map((pair, pIdx) => (
+                                <span
+                                  key={pIdx}
+                                  className="inline-flex flex-wrap items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[11.5px]"
+                                >
+                                  <span>{pair.source}</span>
+                                  <span className="font-bold text-[var(--accent)]">⇄</span>
+                                  <span className="font-semibold text-[var(--accent)]">
+                                    {pair.target}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => jumpToReviewQuestion(q.id)}
+                              className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                            >
+                              Nhảy tới câu chữa đầy đủ
+                              <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </main>
       </div>
     );
   }
 
-  // ==================== ACTIVE / REVIEW RUNNER ====================
+  // ==================== ACTIVE / REVIEW RUNNER WITH STICKY RIGHT-HAND PALETTE ====================
   if (!currentScreen) return null;
 
   const isReviewMode = phase === 'review';
@@ -1012,7 +2117,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     flagged.has(q.id),
   );
   const showGroupTranscript =
-    isReviewMode || (session.immediateFeedback && allGroupAnswered);
+    isReviewMode ||
+    (!isIigCbt && session.immediateFeedback && allGroupAnswered);
 
   const timerTone =
     remainingSeconds === null
@@ -1023,16 +2129,325 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           ? 'warn'
           : 'normal';
 
+  const sidebarSectionLabel = isReviewMode
+    ? 'Chế độ chữa bài'
+    : isIigListeningActive
+      ? `Listening (${formatMinutesLabel(listeningLimitSeconds)})`
+      : isIigReadingActive
+        ? `Reading (${formatMinutesLabel(readingLimitSeconds)})`
+        : session.timeLimitSeconds !== null
+          ? `Thời gian còn lại`
+          : 'Thời gian luyện tập';
+
+  const displayClock =
+    remainingSeconds !== null && phase === 'active'
+      ? formatClock(remainingSeconds)
+      : formatClock(
+          isReviewMode && submittedAttempt
+            ? submittedAttempt.durationSeconds
+            : elapsedDisplay,
+        );
+
+  const canGoBack = isIigListeningActive
+    ? false
+    : isIigReadingActive
+      ? screenIdx > firstReadingScreenIdx
+      : screenIdx > 0;
+
+  const isLastScreenInSection = isIigListeningActive
+    ? screenIdx >= lastListeningScreenIdx
+    : screenIdx >= screens.length - 1;
+
+  // Top Part Switcher list
+  const topPartTabs = isIigReadingActive
+    ? presentParts.filter((p) => p >= 5)
+    : isIigListeningActive
+      ? presentParts.filter((p) => p <= 4)
+      : presentParts;
+
+  const renderPaletteBody = (closeOnJump: boolean) => (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Timer + Section label */}
+      <div className="border-b border-[var(--border)] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11.5px] font-bold uppercase tracking-wide text-[var(--muted)]">
+            {sidebarSectionLabel}
+          </span>
+          {closeOnJump && (
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(false)}
+              aria-label="Đóng bảng câu hỏi"
+              className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              <X className="h-4 w-4" strokeWidth={2} />
+            </button>
+          )}
+        </div>
+
+        <div
+          aria-label={remainingSeconds !== null && phase === 'active' ? 'Thời gian còn lại' : 'Thời gian đã làm'}
+          className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 font-score text-[24px] font-bold leading-none ${
+            remainingSeconds !== null && phase === 'active' && timerTone === 'danger'
+              ? 'border-[var(--err-border)] bg-[var(--err-bg)] text-[var(--err-text)]'
+              : remainingSeconds !== null && phase === 'active' && timerTone === 'warn'
+                ? 'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]'
+                : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink)]'
+          }`}
+        >
+          <Clock className="h-4.5 w-4.5 opacity-75" strokeWidth={2} />
+          {displayClock}
+        </div>
+
+        <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
+          <span>Tiến độ làm bài</span>
+          <strong className="font-score text-[var(--ink)]">
+            {answeredCount}/{session.questions.length}
+          </strong>
+        </div>
+
+        {/* Action buttons */}
+        {isReviewMode ? (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              setPhase('report');
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2.5 text-[13px] font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+          >
+            Xem báo cáo điểm
+          </button>
+        ) : isIigListeningActive ? (
+          <div className="space-y-2">
+            {hasReading && (
+              <div className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-[11.5px] font-semibold text-[var(--muted)]">
+                <Lock className="h-3.5 w-3.5" strokeWidth={2} />
+                Phần Reading đang khóa
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={requestSubmit}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px] font-bold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" strokeWidth={2} />
+              Nộp bài sớm
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={requestSubmit}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2.5 text-[13.5px] font-bold tracking-wide text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+          >
+            <Send className="h-3.5 w-3.5" strokeWidth={2} />
+            NỘP BÀI
+          </button>
+        )}
+
+        {!isIigListeningActive && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              setReviewModalFilter('all');
+              setReviewModalOpen(true);
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+          >
+            <ListChecks className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+            Bảng tổng quan (Review)
+            {flagged.size > 0 && (
+              <span className="rounded bg-[var(--warn-bg)] px-1.5 py-0.5 font-score text-[10.5px] font-bold text-[var(--warn-text)] border border-[var(--warn-border)]">
+                {flagged.size}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Micro color legend */}
+        <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10.5px] text-[var(--muted)] pt-0.5">
+          {isReviewMode ? (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm border border-[var(--ok-border)] bg-[var(--ok-bg)]" />
+                Đúng
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm border border-[var(--err-border)] bg-[var(--err-bg)]" />
+                Sai
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm border border-[var(--border)] bg-[var(--surface-subtle)]" />
+                Bỏ qua
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm ring-2 ring-[var(--accent)]" />
+                Đang xem
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent)]" />
+                Đã làm
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm border border-[var(--warn-border)] bg-[var(--warn-bg)]" />
+                Gắn cờ ({flagged.size})
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm ring-2 ring-[var(--accent)]" />
+                Đang xem
+              </span>
+              {isIigCbt && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm border border-[var(--border)] bg-[var(--surface-subtle)] opacity-60" />
+                  Đã khóa
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Scrollable Part-grouped 5-column question grid */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4">
+        {presentParts.map((p) => {
+          const qs = questionsByPart[p] ?? [];
+          const pAnswered = qs.filter((q) => Boolean(answers[q.id])).length;
+          const partAllLocked = qs.every((q) => isQuestionLocked(q));
+
+          return (
+            <div key={p} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1 px-0.5">
+                <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[var(--ink)]">
+                  Part {p}
+                  {partAllLocked && (
+                    <Lock className="h-3 w-3 text-[var(--muted)]" strokeWidth={2} />
+                  )}
+                </span>
+                <span className="font-score text-[10.5px] text-[var(--muted)]">
+                  {pAnswered}/{qs.length}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1.5">
+                {qs.map((q) => {
+                  const num = questionNumberById[q.id];
+                  const targetScreenIdx = screenIndexByQuestionId[q.id];
+                  const isCurrent = targetScreenIdx === screenIdx;
+                  const isAns = Boolean(answers[q.id]);
+                  const isCorrect = isAns && answers[q.id] === q.answer;
+                  const isFlag = !isIigListeningActive && flagged.has(q.id);
+                  const locked = isQuestionLocked(q);
+
+                  let btnClass =
+                    'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--ink)]';
+                  if (locked) {
+                    btnClass =
+                      'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted)] opacity-55 cursor-not-allowed';
+                  } else if (isReviewMode) {
+                    btnClass = !isAns
+                      ? 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted)]'
+                      : isCorrect
+                        ? 'border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]'
+                        : 'border-[var(--err-border)] bg-[var(--err-bg)] text-[var(--err-text)]';
+                  } else if (isAns && isFlag) {
+                    btnClass =
+                      'border-[var(--warn-border)] bg-[var(--accent)] text-[var(--accent-ink)]';
+                  } else if (isFlag) {
+                    btnClass =
+                      'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]';
+                  } else if (isAns) {
+                    btnClass =
+                      'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]';
+                  }
+
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => {
+                        if (!locked) goToScreen(targetScreenIdx);
+                      }}
+                      className={`relative flex h-8 items-center justify-center rounded-md border font-score text-[11px] font-bold transition-colors ${
+                        locked ? 'cursor-not-allowed' : 'cursor-pointer'
+                      } ${btnClass} ${
+                        isCurrent
+                          ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface)] opacity-100'
+                          : ''
+                      }`}
+                      title={`Câu ${num} (Part ${p})${locked ? ' • Đã khóa' : ''}${isFlag ? ' • Gắn cờ' : ''}`}
+                    >
+                      {num}
+                      {isFlag && !locked && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[var(--warn-border)] ring-1 ring-[var(--surface)]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const renderAutoAdvanceBanner = () => {
+    if (!isIigListeningActive || autoAdvanceRemaining === null) return null;
+    const totalDelay = part === 1 || part === 2 ? 5 : 8;
+    const pct = Math.min(
+      100,
+      Math.max(0, Math.round(((totalDelay - autoAdvanceRemaining) / totalDelay) * 100)),
+    );
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3.5 sm:px-4 space-y-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[13px] font-bold text-[var(--warn-text)]">
+            {isLastScreenInSection
+              ? `Hoàn thành câu cuối phần Listening — ${hasReading ? 'chuyển sang màn hình Reading' : 'tự nộp bài'} sau ${autoAdvanceRemaining}s...`
+              : `Chốt đáp án — tự chuyển câu sau ${autoAdvanceRemaining}s...`}
+          </span>
+          <button
+            type="button"
+            onClick={() => advanceFromListeningScreen()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[12.5px] font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+          >
+            {isLastScreenInSection ? 'Hoàn thành Listening' : 'Chuyển tiếp ngay'}
+            <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+          </button>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface)]/70">
+          <div
+            className="h-full rounded-full bg-[var(--warn-border)] transition-all duration-500"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+    );
+  };
+
   const renderQuestionCard = (q: Question) => {
     const globalNum = questionNumberById[q.id];
     const selected = answers[q.id] ?? null;
     const isAnswered = selected !== null;
     const showFeedback =
-      isReviewMode || (session.immediateFeedback && isAnswered);
+      isReviewMode || (!isIigCbt && session.immediateFeedback && isAnswered);
     const isCorrect = selected === q.answer;
     const isHideChoicePart = q.part === 1 || q.part === 2;
     const showChoiceText = isHideChoicePart
-      ? showFeedback && (choiceTextVisibleByQ[q.id] ?? true)
+      ? !isIigListeningActive && showFeedback && (choiceTextVisibleByQ[q.id] ?? true)
       : true;
     const isFlagged = flagged.has(q.id);
     const part5Target = q.targetSeconds || 20;
@@ -1051,7 +2466,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               Câu {globalNum}
             </span>
             <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--muted)]">
-              Part {q.part} · {PART_SHORT_NAMES[q.part]}
+              Part {q.part} · {PART_META_VI[q.part].name}
             </span>
             {showFeedback && (
               <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)]">
@@ -1060,24 +2475,26 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => toggleFlagQuestion(q.id)}
-            aria-pressed={isFlagged}
-            aria-label={isFlagged ? `Bỏ đánh dấu câu ${globalNum}` : `Đánh dấu câu ${globalNum}`}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer ${
-              isFlagged
-                ? 'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]'
-                : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
-            }`}
-          >
-            <Flag className={`h-3 w-3 ${isFlagged ? 'fill-current' : ''}`} strokeWidth={2} />
-            {isFlagged ? 'Đã gắn cờ' : 'Gắn cờ'}
-          </button>
+          {!isIigListeningActive && (
+            <button
+              type="button"
+              onClick={() => toggleFlagQuestion(q.id)}
+              aria-pressed={isFlagged}
+              aria-label={isFlagged ? `Bỏ đánh dấu câu ${globalNum}` : `Đánh dấu câu ${globalNum}`}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                isFlagged
+                  ? 'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]'
+                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <Flag className={`h-3 w-3 ${isFlagged ? 'fill-current' : ''}`} strokeWidth={2} />
+              {isFlagged ? 'Đã gắn cờ' : 'Mark for Review'}
+            </button>
+          )}
         </div>
 
-        {/* Calm Part 5 20s Speed Coach pace bar */}
-        {q.part === 5 && phase === 'active' && (
+        {/* Calm Part 5 20s Speed Coach pace bar (Study4 mode only; strict IIG CBT keeps calm neutral screen) */}
+        {q.part === 5 && phase === 'active' && !isIigCbt && (
           <div className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2 text-[12px]">
               <span
@@ -1113,10 +2530,12 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           </div>
         )}
 
-        {/* Question prompt (hidden for Part 2 until answered/reviewed to match real TOEIC) */}
-        {q.part === 2 && !showFeedback ? (
-          <p className="study-text font-medium text-[var(--muted)]">
-            Nghe câu hỏi và 3 phương án trả lời (A), (B), (C), sau đó chọn đáp án phù hợp nhất.
+        {/* Question prompt (hidden on Part 1 in IIG Listening and on Part 2 until feedback/review) */}
+        {q.part === 1 && isIigListeningActive ? null : q.part === 2 && !showFeedback ? (
+          <p className="text-[13.5px] font-medium text-[var(--muted)]">
+            {isIigListeningActive
+              ? 'Nghe audio và chọn đáp án đúng nhất.'
+              : 'Nghe câu hỏi và 3 phương án trả lời (A), (B), (C), sau đó chọn đáp án phù hợp nhất.'}
           </p>
         ) : (
           <p className="study-text font-semibold text-[var(--ink)]">{q.prompt}</p>
@@ -1153,6 +2572,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
         {/* Choice buttons */}
         <div
+          role={isHideChoicePart && !showChoiceText ? 'radiogroup' : undefined}
+          aria-label={`Chọn đáp án câu ${globalNum}`}
           className={
             isHideChoicePart && !showChoiceText
               ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-4'
@@ -1168,7 +2589,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             const isPicked = selected === choice.key;
             const isAnswerKey = choice.key === q.answer;
             const disabled =
-              phase !== 'active' || (session.immediateFeedback && isAnswered);
+              phase !== 'active' ||
+              (!isIigCbt && session.immediateFeedback && isAnswered);
 
             let cardStyle =
               'border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--surface-subtle)]';
@@ -1202,17 +2624,28 @@ export function SessionRunner({ session }: SessionRunnerProps) {
                 <button
                   key={choice.key}
                   type="button"
+                  role="radio"
+                  aria-checked={isPicked}
                   disabled={disabled}
                   onClick={() => selectChoice(q, choice.key)}
-                  aria-pressed={isPicked}
                   aria-label={`Chọn đáp án ${choice.key}`}
-                  className={`flex flex-col items-center justify-center rounded-xl border-2 px-4 py-5 font-score transition-colors ${
+                  className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-4 py-5 transition-colors ${
                     disabled ? 'cursor-default' : 'cursor-pointer'
                   } ${cardStyle}`}
                 >
-                  <span className="text-[22px] font-bold">{choice.key}</span>
-                  <span className="mt-1 font-sans text-[11px] font-medium opacity-75">
-                    {isPicked ? 'Đã chọn' : 'Chọn'}
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+                      isPicked
+                        ? 'border-[var(--accent)] bg-[var(--accent)]'
+                        : 'border-[var(--muted)] bg-[var(--surface)]'
+                    }`}
+                  >
+                    {isPicked && (
+                      <span className="h-2 w-2 rounded-full bg-[var(--accent-ink)]" />
+                    )}
+                  </span>
+                  <span className="font-score text-[22px] font-bold leading-none">
+                    {choice.key}
                   </span>
                 </button>
               );
@@ -1326,7 +2759,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   };
 
   const renderCurrentContent = () => {
-    // Part 1: Photograph + Audio + 4 hidden choices
+    // Part 1: Photograph + Audio + 4 hidden radio choices
     if (part === 1) {
       const q = currentScreen.questions[0];
       return (
@@ -1349,7 +2782,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
                 <p className="mt-2 text-[13px] font-semibold text-[var(--ink)]">
                   Không tải được ảnh câu hỏi
                 </p>
-                {q.sceneDescription && (
+                {q.sceneDescription && !isIigListeningActive && (
                   <p className="mt-2 max-w-[60ch] text-[12.5px] text-[var(--muted)] leading-relaxed">
                     {q.sceneDescription}
                   </p>
@@ -1362,23 +2795,31 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             turns={resolveQuestionAudioTurns(q)}
             accent={q.accent}
             strictExam={isStrictExam}
-            showTranscript={isReviewMode || (session.immediateFeedback && Boolean(answers[q.id]))}
+            iigStrict={isIigListeningActive}
+            autoPlay={isIigListeningActive}
+            showTranscript={
+              isReviewMode ||
+              (!isIigCbt && session.immediateFeedback && Boolean(answers[q.id]))
+            }
             highlightQuestionIds={[q.id]}
             sessionKey={sessionKey}
             strictCompleted={strictPlayedKeys.has(sessionKey)}
             onPlaybackDone={() => {
-              if (isStrictExam) {
+              if (isIigListeningActive) {
+                handleIigPlaybackDone(sessionKey, 1);
+              } else if (isStrictExam) {
                 setStrictPlayedKeys((prev) => new Set(prev).add(sessionKey));
               }
             }}
           />
 
+          {renderAutoAdvanceBanner()}
           {renderQuestionCard(q)}
         </div>
       );
     }
 
-    // Part 2: Audio + 3 hidden choices
+    // Part 2: Audio + 3 hidden radio choices
     if (part === 2) {
       const q = currentScreen.questions[0];
       return (
@@ -1387,33 +2828,41 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             turns={resolveQuestionAudioTurns(q)}
             accent={q.accent}
             strictExam={isStrictExam}
-            showTranscript={isReviewMode || (session.immediateFeedback && Boolean(answers[q.id]))}
+            iigStrict={isIigListeningActive}
+            autoPlay={isIigListeningActive}
+            showTranscript={
+              isReviewMode ||
+              (!isIigCbt && session.immediateFeedback && Boolean(answers[q.id]))
+            }
             highlightQuestionIds={[q.id]}
             sessionKey={sessionKey}
             strictCompleted={strictPlayedKeys.has(sessionKey)}
             onPlaybackDone={() => {
-              if (isStrictExam) {
+              if (isIigListeningActive) {
+                handleIigPlaybackDone(sessionKey, 2);
+              } else if (isStrictExam) {
                 setStrictPlayedKeys((prev) => new Set(prev).add(sessionKey));
               }
             }}
           />
 
+          {renderAutoAdvanceBanner()}
           {renderQuestionCard(q)}
         </div>
       );
     }
 
-    // Part 3 & 4: Audio + optional Split-Pane Graphic + 3 questions
+    // Part 3 & 4: Audio + optional Graphic + 3 questions visible immediately
     if ((part === 3 || part === 4) && group) {
       const qIds = currentScreen.questions.map((q) => q.id);
       return (
         <div className="space-y-4">
-          <div className="mx-auto max-w-[1360px] space-y-2.5">
+          <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[16px] font-bold text-[var(--ink)]">
                 Part {part}: {group.title}
               </h2>
-              {!showGroupTranscript && session.immediateFeedback && (
+              {!showGroupTranscript && !isIigCbt && session.immediateFeedback && (
                 <span className="text-[12px] text-[var(--muted)]">
                   Trả lời hết {currentScreen.questions.length} câu để mở lời thoại &amp; bằng chứng
                 </span>
@@ -1424,24 +2873,30 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               turns={group.audioTurns ?? []}
               accent={group.accent}
               strictExam={isStrictExam}
+              iigStrict={isIigListeningActive}
+              autoPlay={isIigListeningActive}
               showTranscript={showGroupTranscript}
               highlightQuestionIds={qIds}
               sessionKey={sessionKey}
               strictCompleted={strictPlayedKeys.has(sessionKey)}
               onPlaybackDone={() => {
-                if (isStrictExam) {
+                if (isIigListeningActive) {
+                  handleIigPlaybackDone(sessionKey, part);
+                } else if (isStrictExam) {
                   setStrictPlayedKeys((prev) => new Set(prev).add(sessionKey));
                 }
               }}
             />
+
+            {renderAutoAdvanceBanner()}
           </div>
 
           {group.graphic ? (
-            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-6 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-148px)] lg:overflow-y-auto lg:pr-1">
+            <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+              <div className="xl:col-span-6 xl:sticky xl:top-[116px] xl:max-h-[calc(100vh-192px)] xl:overflow-y-auto xl:pr-1">
                 <GraphicRenderer graphic={group.graphic} />
               </div>
-              <div className="space-y-4 lg:col-span-6">
+              <div className="space-y-4 xl:col-span-6">
                 {currentScreen.questions.map((q) => renderQuestionCard(q))}
               </div>
             </div>
@@ -1454,7 +2909,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       );
     }
 
-    // Part 5: Centered speed-coached single card
+    // Part 5: Centered single card
     if (part === 5) {
       return (
         <div className="mx-auto max-w-[780px]">
@@ -1463,7 +2918,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       );
     }
 
-    // Part 6 & Part 7: Rock-solid Split-Pane 2-column reading workspace
+    // Part 6 & Part 7: Split-pane reader (highlighter strictly OFF during active IIG CBT)
     if ((part === 6 || part === 7) && group) {
       return (
         <div className="space-y-3">
@@ -1478,15 +2933,15 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-7 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-154px)] lg:overflow-y-auto lg:pr-1.5">
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+            <div className="xl:col-span-7 xl:sticky xl:top-[116px] xl:max-h-[calc(100vh-196px)] xl:overflow-y-auto xl:pr-1.5">
               <PassageReader
                 passages={group.passages ?? []}
-                highlightEnabled={true}
+                highlightEnabled={!isIigCbt || isReviewMode}
               />
             </div>
 
-            <div className="space-y-4 lg:col-span-5 lg:max-h-[calc(100vh-154px)] lg:overflow-y-auto lg:pr-1.5">
+            <div className="space-y-4 xl:col-span-5 xl:max-h-[calc(100vh-196px)] xl:overflow-y-auto xl:pr-1.5">
               {currentScreen.questions.map((q) => renderQuestionCard(q))}
             </div>
           </div>
@@ -1494,7 +2949,6 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       );
     }
 
-    // Fallback for any unexpected standalone Part 3/4/6/7 question
     return (
       <div className="mx-auto max-w-[820px] space-y-4">
         {currentScreen.questions.map((q) => renderQuestionCard(q))}
@@ -1504,7 +2958,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
-      {/* Sticky Focus Mode Header */}
+      {/* Sticky Focus Mode Header + Top Horizontal Part Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-5">
           {/* Left: Exit + Session title */}
@@ -1520,6 +2974,11 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
+                {isIigCbt && (
+                  <span className="shrink-0 rounded bg-[var(--accent)] px-1.5 py-0.5 font-score text-[10px] font-bold text-[var(--accent-ink)]">
+                    IIG CBT
+                  </span>
+                )}
                 <h1 className="truncate text-[13.5px] sm:text-[14.5px] font-bold text-[var(--ink)]">
                   {session.title}
                 </h1>
@@ -1535,9 +2994,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             </div>
           </div>
 
-          {/* Right: Font switcher, timer, flag, palette, submit */}
+          {/* Right: Font switcher, mobile timer, flag, mobile palette toggle, review/submit */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {/* A- / A+ */}
             <div
               role="group"
               aria-label="Điều chỉnh cỡ chữ"
@@ -1566,11 +3024,11 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               </button>
             </div>
 
-            {/* Countdown Timer */}
+            {/* Compact Timer shown on mobile (< lg); desktop uses persistent right-hand sidebar */}
             {remainingSeconds !== null && phase === 'active' && (
               <div
                 aria-label="Thời gian còn lại"
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-score text-[12.5px] font-bold ${
+                className={`inline-flex lg:hidden items-center gap-1 rounded-lg border px-2 py-1.5 font-score text-[12px] font-bold ${
                   timerTone === 'danger'
                     ? 'border-[var(--err-border)] bg-[var(--err-bg)] text-[var(--err-text)]'
                     : timerTone === 'warn'
@@ -1583,61 +3041,131 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               </div>
             )}
 
-            {/* Flag screen */}
-            <button
-              type="button"
-              onClick={toggleFlagForScreen}
-              title="Gắn cờ câu hiện tại (phím F)"
-              aria-pressed={screenIsFlagged}
-              className={`hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                screenIsFlagged
-                  ? 'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]'
-                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-              aria-label="Gắn cờ câu hiện tại"
-            >
-              <Flag className={`h-3.5 w-3.5 ${screenIsFlagged ? 'fill-current' : ''}`} strokeWidth={2} />
-            </button>
+            {/* Flag screen button (disabled/hidden during IIG Listening) */}
+            {!isIigListeningActive && (
+              <button
+                type="button"
+                onClick={toggleFlagForScreen}
+                title="Gắn cờ câu hiện tại (phím F)"
+                aria-pressed={screenIsFlagged}
+                className={`hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                  screenIsFlagged
+                    ? 'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+                aria-label="Gắn cờ câu hiện tại"
+              >
+                <Flag className={`h-3.5 w-3.5 ${screenIsFlagged ? 'fill-current' : ''}`} strokeWidth={2} />
+              </button>
+            )}
 
-            {/* Collapsible Question Palette toggle */}
+            {/* Overview Review Modal trigger */}
+            {!isIigListeningActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReviewModalFilter('all');
+                  setReviewModalOpen(true);
+                }}
+                className="hidden sm:inline-flex lg:hidden items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+              >
+                <ListChecks className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+                Review
+              </button>
+            )}
+
+            {/* Mobile Question Palette Drawer toggle (< lg) */}
             <button
               type="button"
-              onClick={() => setPaletteOpen((v) => !v)}
-              aria-expanded={paletteOpen}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer ${
-                paletteOpen
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
-              }`}
+              onClick={() => setMobileDrawerOpen(true)}
+              className="inline-flex lg:hidden items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
               <Grid2x2 className="h-3.5 w-3.5" strokeWidth={2} />
-              <span className="hidden sm:inline">Bảng câu hỏi</span>
-              <span className="font-score text-[11px] opacity-80">
+              <span className="font-score text-[11px]">
                 {answeredCount}/{session.questions.length}
               </span>
             </button>
 
-            {/* Submit / Back to Report */}
+            {/* Mobile Submit / Back to Report button (< lg) */}
             {isReviewMode ? (
               <button
                 type="button"
                 onClick={() => setPhase('report')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                className="inline-flex lg:hidden items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
-                Xem báo cáo
+                Báo cáo
               </button>
             ) : (
               <button
                 type="button"
                 onClick={requestSubmit}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                className="inline-flex lg:hidden items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" strokeWidth={2} />
-                <span>Nộp bài</span>
+                {isIigListeningActive ? 'Nộp sớm' : 'Nộp bài'}
               </button>
             )}
           </div>
         </div>
+
+        {/* Top Horizontal Part Switcher Bar */}
+        {topPartTabs.length > 0 && (
+          <div className="border-t border-[var(--border)] bg-[var(--bg)]/70">
+            <div className="mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto px-3 py-1.5 sm:px-5">
+              {topPartTabs.map((p) => {
+                const qs = questionsByPart[p] ?? [];
+                const pAns = qs.filter((q) => Boolean(answers[q.id])).length;
+                const isActive = part === p;
+                const targetIdx = firstScreenIndexByPart[p];
+
+                if (isIigListeningActive) {
+                  return (
+                    <span
+                      key={p}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-semibold ${
+                        isActive
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] opacity-65'
+                      }`}
+                    >
+                      Part {p}
+                      <span className="font-score text-[10.5px] opacity-80">
+                        {pAns}/{qs.length}
+                      </span>
+                    </span>
+                  );
+                }
+
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => {
+                      if (targetIdx !== undefined) goToScreen(targetIdx);
+                    }}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-semibold transition-colors cursor-pointer ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    Part {p}
+                    <span className="font-score text-[10.5px] opacity-85">
+                      {pAns}/{qs.length}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {isIigReadingActive && hasListening && (
+                <span className="ml-auto hidden sm:inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[var(--muted)]">
+                  <Lock className="h-3 w-3" strokeWidth={2} />
+                  Listening đã khóa ({listeningAnsweredCount}/{listeningQuestions.length})
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Hairline progress rail */}
         <div className="h-[3px] w-full bg-[var(--surface-subtle)]">
@@ -1646,79 +3174,20 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             style={{ width: `${overallProgressPct}%` }}
           />
         </div>
-
-        {/* Collapsible Question Palette Panel */}
-        {paletteOpen && (
-          <div className="border-t border-[var(--border)] bg-[var(--surface)] shadow-sm">
-            <div className="mx-auto max-w-[1440px] px-4 py-3.5 sm:px-6 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <span className="font-bold text-[var(--ink)]">
-                  Bảng điều hướng ({session.questions.length} câu)
-                </span>
-                <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--muted)]">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent)]" />
-                    Đã trả lời
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-sm border border-[var(--warn-border)] bg-[var(--warn-bg)]" />
-                    Gắn cờ ({flagged.size})
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-sm border border-[var(--border)] bg-[var(--bg)]" />
-                    Chưa làm
-                  </span>
-                </div>
-              </div>
-
-              <div className="max-h-[210px] overflow-y-auto grid grid-cols-8 sm:grid-cols-12 md:grid-cols-16 lg:grid-cols-20 gap-1.5 pr-1">
-                {session.questions.map((q, idx) => {
-                  const num = idx + 1;
-                  const targetScreenIdx = screenIndexByQuestionId[q.id];
-                  const isCurrent = targetScreenIdx === screenIdx;
-                  const isAns = Boolean(answers[q.id]);
-                  const isCorrect = isAns && answers[q.id] === q.answer;
-                  const isFlag = flagged.has(q.id);
-
-                  let btnClass =
-                    'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]';
-                  if (isReviewMode) {
-                    btnClass = !isAns
-                      ? 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted)]'
-                      : isCorrect
-                        ? 'border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]'
-                        : 'border-[var(--err-border)] bg-[var(--err-bg)] text-[var(--err-text)]';
-                  } else if (isFlag) {
-                    btnClass =
-                      'border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]';
-                  } else if (isAns) {
-                    btnClass =
-                      'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]';
-                  }
-
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => goToScreen(targetScreenIdx)}
-                      className={`relative flex h-8 items-center justify-center rounded-md border font-score text-[11.5px] font-bold transition-colors cursor-pointer ${btnClass} ${
-                        isCurrent ? 'ring-2 ring-[var(--ink)] ring-offset-1 ring-offset-[var(--surface)]' : ''
-                      }`}
-                      title={`Câu ${num} (Part ${q.part})${isFlag ? ' • Gắn cờ' : ''}`}
-                    >
-                      {num}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
       </header>
 
-      {/* Main Study Canvas */}
+      {/* Main Workspace + Study4 Sticky Right-Hand Question Palette (252px on lg+) */}
       <main className="flex-1 mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-5 sm:py-6">
-        {renderCurrentContent()}
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_252px] lg:gap-5 lg:items-start">
+          <div className="min-w-0">{renderCurrentContent()}</div>
+
+          <aside
+            aria-label="Bảng câu hỏi"
+            className="hidden lg:flex lg:flex-col sticky top-[112px] max-h-[calc(100vh-180px)] rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden"
+          >
+            {renderPaletteBody(false)}
+          </aside>
+        </div>
       </main>
 
       {/* Sticky Footer Navigation */}
@@ -1726,21 +3195,52 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5">
           <button
             type="button"
-            disabled={screenIdx === 0}
+            disabled={!canGoBack}
             onClick={() => goToScreen(screenIdx - 1)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
           >
-            <ArrowLeft className="h-4 w-4" strokeWidth={2} />
-            Câu trước
+            {isIigListeningActive ? (
+              <>
+                <Lock className="h-3.5 w-3.5" strokeWidth={2} />
+                Câu trước (đã khóa)
+              </>
+            ) : (
+              <>
+                <ArrowLeft className="h-4 w-4" strokeWidth={2} />
+                Câu trước
+              </>
+            )}
           </button>
 
           <p className="hidden md:block text-[12px] text-[var(--muted)]">
-            Phím tắt: <span className="font-score text-[var(--ink)]">A–D</span> chọn đáp án ·{' '}
-            <span className="font-score text-[var(--ink)]">← / →</span> chuyển màn ·{' '}
-            <span className="font-score text-[var(--ink)]">F</span> gắn cờ
+            {isIigListeningActive ? (
+              <>
+                Chế độ IIG Listening: chỉ chuyển tiếp · Phím{' '}
+                <span className="font-score text-[var(--ink)]">→</span> chuyển câu tiếp
+              </>
+            ) : (
+              <>
+                Phím tắt: <span className="font-score text-[var(--ink)]">A–D</span> chọn đáp án ·{' '}
+                <span className="font-score text-[var(--ink)]">← / →</span> chuyển màn ·{' '}
+                <span className="font-score text-[var(--ink)]">F</span> gắn cờ
+              </>
+            )}
           </p>
 
-          {screenIdx < screens.length - 1 ? (
+          {isIigListeningActive ? (
+            <button
+              type="button"
+              onClick={() => advanceFromListeningScreen()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+            >
+              {isLastScreenInSection
+                ? hasReading
+                  ? 'Hoàn thành Listening'
+                  : 'Hoàn thành & Nộp bài'
+                : 'Chuyển tiếp ngay'}
+              <ArrowRight className="h-4 w-4" strokeWidth={2} />
+            </button>
+          ) : screenIdx < screens.length - 1 ? (
             <button
               type="button"
               onClick={() => goToScreen(screenIdx + 1)}
@@ -1770,7 +3270,193 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         </div>
       </footer>
 
-      {/* Clean theme-styled Submit Confirmation Modal */}
+      {/* Mobile Slide-Over Question Palette Drawer (< lg) */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileDrawerOpen(false)}
+            className="absolute inset-0 bg-black/50"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Bảng câu hỏi"
+            className="relative flex h-full w-[290px] max-w-[88vw] flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-xl"
+          >
+            {renderPaletteBody(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* IIG / Study4 Overview Review Modal */}
+      {reviewModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="review-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="flex max-h-[86vh] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
+              <div>
+                <h2
+                  id="review-modal-title"
+                  className="text-[16px] font-bold text-[var(--ink)]"
+                >
+                  Bảng tổng quan câu hỏi (Review)
+                </h2>
+                <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
+                  {isIigReadingActive
+                    ? `Phần Reading (${reviewModalCounts.total} câu) · Phần Listening đã khóa đáp án.`
+                    : `Toàn bộ phiên học (${reviewModalCounts.total} câu) · Bấm vào câu để nhảy nhanh.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewModalOpen(false)}
+                aria-label="Đóng bảng tổng quan"
+                className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] cursor-pointer"
+              >
+                <X className="h-5 w-5" strokeWidth={2} />
+              </button>
+            </div>
+
+            {/* Filter tabs */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-5 py-3">
+              {(
+                [
+                  { id: 'all', label: `Tất cả (${reviewModalCounts.total})` },
+                  { id: 'unanswered', label: `Chưa làm (${reviewModalCounts.unanswered})` },
+                  { id: 'flagged', label: `Đã gắn cờ (${reviewModalCounts.flagged})` },
+                ] as const
+              ).map((tab) => {
+                const active = reviewModalFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setReviewModalFilter(tab.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Scannable table */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+              {filteredReviewModalQuestions.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] px-4 py-10 text-center text-[13.5px] text-[var(--muted)]">
+                  Không có câu hỏi nào trong mục lọc này.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+                  <table className="w-full border-collapse text-left text-[13px]">
+                    <thead>
+                      <tr className="bg-[var(--surface-subtle)] text-[11.5px] font-bold uppercase tracking-wide text-[var(--muted)]">
+                        <th scope="col" className="px-3.5 py-2.5">Câu</th>
+                        <th scope="col" className="px-3 py-2.5">Part</th>
+                        <th scope="col" className="px-3 py-2.5">Trạng thái</th>
+                        <th scope="col" className="px-3 py-2.5">Cờ</th>
+                        <th scope="col" className="px-3.5 py-2.5 text-right">Đi tới</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {filteredReviewModalQuestions.map((q) => {
+                        const num = questionNumberById[q.id];
+                        const picked = answers[q.id];
+                        const isFlag = flagged.has(q.id);
+                        const targetIdx = screenIndexByQuestionId[q.id];
+                        const isCurrent = targetIdx === screenIdx;
+
+                        return (
+                          <tr
+                            key={q.id}
+                            className={
+                              isCurrent
+                                ? 'bg-[var(--accent-soft)]/50'
+                                : 'hover:bg-[var(--bg)]/70'
+                            }
+                          >
+                            <td className="px-3.5 py-2.5 font-score font-bold text-[var(--ink)]">
+                              Câu {num}
+                            </td>
+                            <td className="px-3 py-2.5 text-[var(--muted)] whitespace-nowrap">
+                              Part {q.part}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              {picked ? (
+                                <span className="inline-flex items-center rounded bg-[var(--accent-soft)] px-2 py-0.5 font-score text-[11.5px] font-bold text-[var(--accent)]">
+                                  Đã chọn {picked}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center rounded bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--muted)]">
+                                  Chưa làm
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              {isFlag ? (
+                                <span className="inline-flex items-center gap-1 rounded border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warn-text)]">
+                                  <Flag className="h-3 w-3 fill-current" strokeWidth={2} />
+                                  Mark
+                                </span>
+                              ) : (
+                                <span className="text-[12px] text-[var(--muted)]">—</span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => goToScreen(targetIdx)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+                              >
+                                Mở câu
+                                <ArrowRight className="h-3 w-3" strokeWidth={2.2} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border)] bg-[var(--bg)] px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setReviewModalOpen(false)}
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+              >
+                Quay lại làm bài
+              </button>
+              {!isReviewMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewModalOpen(false);
+                    requestSubmit();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                >
+                  <Send className="h-3.5 w-3.5" strokeWidth={2} />
+                  Nộp bài
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Submit Confirmation Modal (supports double confirmation for early submit in IIG Listening) */}
       {confirmSubmitOpen && (
         <div
           role="dialog"
@@ -1781,16 +3467,30 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           <div className="w-full max-w-[440px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl">
             <div className="flex items-start gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]">
-                <Send className="h-4.5 w-4.5" strokeWidth={2} />
+                {isIigListeningActive ? (
+                  <AlertTriangle className="h-4.5 w-4.5" strokeWidth={2} />
+                ) : (
+                  <Send className="h-4.5 w-4.5" strokeWidth={2} />
+                )}
               </div>
               <div>
                 <h2
                   id="submit-confirm-title"
                   className="text-[16px] font-bold text-[var(--ink)]"
                 >
-                  Xác nhận nộp bài?
+                  {isIigListeningActive
+                    ? confirmSubmitStep === 1
+                      ? 'Nộp bài sớm trong phần Listening?'
+                      : 'Xác nhận lần 2: Kết thúc toàn bộ bài thi?'
+                    : 'Xác nhận nộp bài?'}
                 </h2>
-                {session.questions.length - answeredCount > 0 ? (
+                {isIigListeningActive ? (
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--muted)]">
+                    {confirmSubmitStep === 1
+                      ? `Bạn đang ở phần Listening và mới trả lời ${answeredCount}/${session.questions.length} câu. Nếu nộp sớm, toàn bộ bài thi (bao gồm cả phần Reading chưa mở) sẽ kết thúc ngay.`
+                      : 'Hành động này không thể hoàn tác. Nhấn xác nhận để khóa đáp án và xem kết quả ngay lập tức.'}
+                  </p>
+                ) : session.questions.length - answeredCount > 0 ? (
                   <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--muted)]">
                     Đã trả lời{' '}
                     <strong className="font-score text-[var(--ink)]">
@@ -1817,18 +3517,35 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
               <button
                 type="button"
-                onClick={() => setConfirmSubmitOpen(false)}
+                onClick={() => {
+                  setConfirmSubmitOpen(false);
+                  setConfirmSubmitStep(1);
+                }}
                 className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 Tiếp tục làm bài
               </button>
-              <button
-                type="button"
-                onClick={handleSubmit}
-                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
-              >
-                Nộp bài ngay
-              </button>
+              {isIigListeningActive && confirmSubmitStep === 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmSubmitStep(2)}
+                  className="rounded-lg border border-[var(--err-border)] bg-[var(--err-bg)] px-4 py-2 text-[13px] font-bold text-[var(--err-text)] hover:opacity-90 cursor-pointer"
+                >
+                  Tôi hiểu, tiếp tục nộp sớm
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmit}
+                  className={`rounded-lg px-4 py-2 text-[13px] font-bold cursor-pointer ${
+                    isIigListeningActive
+                      ? 'border border-[var(--err-border)] bg-[var(--err-bg)] text-[var(--err-text)] hover:opacity-90'
+                      : 'bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]'
+                  }`}
+                >
+                  {isIigListeningActive ? 'Xác nhận nộp sớm ngay' : 'Nộp bài ngay'}
+                </button>
+              )}
             </div>
           </div>
         </div>

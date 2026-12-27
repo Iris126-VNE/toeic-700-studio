@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   FileText,
   Pause,
   Play,
@@ -15,6 +16,10 @@ export interface ListeningPlayerProps {
   turns: AudioTurn[];
   accent?: Accent;
   strictExam?: boolean;
+  /** Automatically start playing audio when this screen mounts (e.g. authentic IIG CBT mode). */
+  autoPlay?: boolean;
+  /** Authentic IIG CBT strict single-pass mode: locks rate to 1.0x, hides pause/replay/speed, shows waveform & autoplay fallback. */
+  iigStrict?: boolean;
   showTranscript: boolean;
   highlightQuestionIds?: string[];
   sessionKey: string;
@@ -24,6 +29,7 @@ export interface ListeningPlayerProps {
 }
 
 const SPEED_OPTIONS: readonly number[] = [0.85, 1.0, 1.15, 1.25];
+const WAVE_DELAYS_MS: readonly number[] = [0, 160, 320, 120, 240];
 
 function formatSpeed(rate: number): string {
   return `${rate === 1 ? '1.0' : rate}x`;
@@ -40,39 +46,53 @@ export function ListeningPlayer({
   turns,
   accent,
   strictExam = false,
+  autoPlay = false,
+  iigStrict = false,
   showTranscript,
   highlightQuestionIds,
   sessionKey,
   onPlaybackDone,
   strictCompleted = false,
 }: ListeningPlayerProps) {
+  const effectiveStrict = strictExam || iigStrict;
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [activeTurnIndex, setActiveTurnIndex] = useState<number>(-1);
   const [localCompleted, setLocalCompleted] = useState(false);
   const [rate, setRate] = useState<number>(1.0);
   const [usedTtsFallback, setUsedTtsFallback] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [showEvidence, setShowEvidence] = useState(true);
 
   const controllerRef = useRef<AudioQueueController | null>(null);
   const onPlaybackDoneRef = useRef<(() => void) | undefined>(onPlaybackDone);
   const strictCompletedKeysRef = useRef<Set<string>>(new Set());
   const sessionKeyRef = useRef(sessionKey);
-  const strictExamRef = useRef(strictExam);
+  const effectiveStrictRef = useRef(effectiveStrict);
+  const strictCompletedRef = useRef(strictCompleted);
   const rateRef = useRef(rate);
+  const turnsRef = useRef(turns);
+
+  turnsRef.current = turns;
+  strictCompletedRef.current = strictCompleted;
 
   useEffect(() => {
     rateRef.current = rate;
-    controllerRef.current?.setRate(rate);
-  }, [rate]);
+    if (!iigStrict) {
+      controllerRef.current?.setRate(rate);
+    } else {
+      controllerRef.current?.setRate(1.0);
+    }
+  }, [rate, iigStrict]);
 
   useEffect(() => {
     onPlaybackDoneRef.current = onPlaybackDone;
   }, [onPlaybackDone]);
 
   useEffect(() => {
-    strictExamRef.current = strictExam;
-  }, [strictExam]);
+    effectiveStrictRef.current = effectiveStrict;
+  }, [effectiveStrict]);
 
   useEffect(() => {
     const controller = createAudioQueuePlayer({
@@ -85,14 +105,20 @@ export function ListeningPlayer({
       onComplete: () => {
         setIsPlaying(false);
         setIsPaused(false);
+        setAutoplayBlocked(false);
         setLocalCompleted(true);
-        if (strictExamRef.current) {
+        if (effectiveStrictRef.current) {
           strictCompletedKeysRef.current.add(sessionKeyRef.current);
         }
         onPlaybackDoneRef.current?.();
       },
       onFallbackTts: () => {
         setUsedTtsFallback(true);
+      },
+      onAutoplayBlocked: () => {
+        setIsPlaying(false);
+        setIsPaused(false);
+        setAutoplayBlocked(true);
       },
     });
     controllerRef.current = controller;
@@ -104,20 +130,32 @@ export function ListeningPlayer({
   }, []);
 
   // Always halt active audio and reset playback UI when navigating to a new item/group.
+  // In IIG autoPlay mode, immediately launch single-pass playback at 1.0x speed.
   useEffect(() => {
     sessionKeyRef.current = sessionKey;
-    controllerRef.current?.stop();
+    const controller = controllerRef.current;
+    controller?.stop();
     setIsPlaying(false);
     setIsPaused(false);
     setActiveTurnIndex(-1);
     setUsedTtsFallback(false);
-    setLocalCompleted(strictCompletedKeysRef.current.has(sessionKey));
-    controllerRef.current?.setRate(rateRef.current);
-  }, [sessionKey]);
+    setAutoplayBlocked(false);
+
+    const alreadyDone =
+      strictCompletedRef.current || strictCompletedKeysRef.current.has(sessionKey);
+    setLocalCompleted(alreadyDone);
+
+    const targetRate = iigStrict ? 1.0 : rateRef.current;
+    controller?.setRate(targetRate);
+
+    if (autoPlay && !alreadyDone && turnsRef.current.length > 0 && controller) {
+      controller.play(turnsRef.current, 0);
+    }
+  }, [sessionKey, autoPlay, iigStrict]);
 
   const hasCompleted =
     localCompleted || strictCompleted || strictCompletedKeysRef.current.has(sessionKey);
-  const isLocked = strictExam && hasCompleted;
+  const isLocked = effectiveStrict && hasCompleted;
   const hasTurns = turns.length > 0;
   const accentLabel = useMemo(() => getAccentLabel(turns, accent), [turns, accent]);
 
@@ -133,6 +171,17 @@ export function ListeningPlayer({
       ),
     [turns, highlightIdSet],
   );
+
+  const handleStartIigAudio = () => {
+    const controller = controllerRef.current;
+    if (!controller || !hasTurns || isLocked) return;
+    setAutoplayBlocked(false);
+    setLocalCompleted(false);
+    setUsedTtsFallback(false);
+    setIsPaused(false);
+    controller.setRate(1.0);
+    controller.play(turns, 0);
+  };
 
   const handlePlayPause = () => {
     const controller = controllerRef.current;
@@ -151,6 +200,7 @@ export function ListeningPlayer({
       return;
     }
 
+    setAutoplayBlocked(false);
     setLocalCompleted(false);
     setUsedTtsFallback(false);
     controller.setRate(rate);
@@ -159,7 +209,8 @@ export function ListeningPlayer({
 
   const handleReplay = () => {
     const controller = controllerRef.current;
-    if (!controller || !hasTurns || strictExam) return;
+    if (!controller || !hasTurns || effectiveStrict) return;
+    setAutoplayBlocked(false);
     setLocalCompleted(false);
     setIsPaused(false);
     setUsedTtsFallback(false);
@@ -170,10 +221,11 @@ export function ListeningPlayer({
   const handleTurnClick = (index: number) => {
     const controller = controllerRef.current;
     if (!controller || !hasTurns || isLocked) return;
+    setAutoplayBlocked(false);
     setLocalCompleted(false);
     setIsPaused(false);
     setUsedTtsFallback(false);
-    controller.setRate(rate);
+    controller.setRate(iigStrict ? 1.0 : rate);
     controller.play(turns, index);
   };
 
@@ -187,15 +239,123 @@ export function ListeningPlayer({
   const statusText = !hasTurns
     ? 'Không có audio cho mục này'
     : isLocked
-      ? 'Đã hoàn tất 1 lượt nghe'
+      ? iigStrict
+        ? 'Đã phát xong 1 lượt duy nhất'
+        : 'Đã hoàn tất 1 lượt nghe'
       : isPlaying
         ? `Lượt ${Math.max(1, activeTurnIndex + 1)} / ${turns.length}`
         : isPaused
           ? `Tạm dừng · Lượt ${Math.max(1, activeTurnIndex + 1)} / ${turns.length}`
-          : hasCompleted
-            ? `Đã nghe xong (${turns.length} lượt)`
-            : `Sẵn sàng · ${turns.length} lượt`;
+          : autoplayBlocked
+            ? 'Trình duyệt đang chặn tự phát'
+            : hasCompleted
+              ? `Đã nghe xong (${turns.length} lượt)`
+              : `Sẵn sàng · ${turns.length} lượt`;
 
+  // ==================== AUTHENTIC IIG STRICT SINGLE-PASS PLAYER ====================
+  if (iigStrict) {
+    return (
+      <section
+        aria-label="Trình phát audio phòng thi IIG CBT"
+        className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden"
+      >
+        <div className="p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-2.5 py-1 font-score text-[11.5px] font-semibold text-[var(--accent)]">
+                <Volume2 className="h-3.5 w-3.5" strokeWidth={2} />
+                {accentLabel} · 1.0x
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--warn-text)]">
+                <ShieldAlert className="h-3.5 w-3.5" strokeWidth={2} />
+                Chế độ IIG CBT: phát 1 lượt duy nhất
+              </span>
+            </div>
+            <span className="font-score text-[12px] font-medium text-[var(--muted)]">
+              {statusText}
+            </span>
+          </div>
+
+          {!hasTurns ? (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-[13px] text-[var(--muted)]">
+              Mục này không có dữ liệu audio. Hãy chọn đáp án rồi chuyển tiếp.
+            </div>
+          ) : isPlaying ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3"
+            >
+              <div
+                aria-hidden="true"
+                className="flex h-5 items-end gap-[3px] shrink-0"
+              >
+                {WAVE_DELAYS_MS.map((delayMs, i) => (
+                  <span
+                    key={i}
+                    className="iig-wave-bar w-[3.5px] h-5 rounded-full bg-[var(--accent)]"
+                    style={{ animationDelay: `${delayMs}ms` }}
+                  />
+                ))}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] font-bold text-[var(--accent)]">
+                  Đang phát audio chuẩn IIG (1 lượt duy nhất)...
+                </div>
+                <div className="text-[12px] text-[var(--muted)]">
+                  Không thể tạm dừng, tua lại hoặc chỉnh tốc độ trong phần Listening.
+                </div>
+              </div>
+            </div>
+          ) : isLocked ? (
+            <div className="flex items-center gap-2.5 rounded-lg border border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-3 text-[13px] font-semibold text-[var(--ok-text)]">
+              <CheckCircle2 className="h-4.5 w-4.5 shrink-0" strokeWidth={2.2} />
+              <span>Đã hoàn thành lượt phát duy nhất cho câu này.</span>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleStartIigAudio}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[var(--accent)] px-5 py-3.5 text-[14.5px] font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                <Play className="h-4.5 w-4.5 fill-current" />
+                Bấm để bắt đầu phát audio
+              </button>
+              {autoplayBlocked && (
+                <p className="text-center text-[12px] text-[var(--warn-text)]">
+                  Trình duyệt chặn tự động phát âm thanh — bấm nút trên để nghe lượt duy nhất.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Subtle progress bar */}
+          <div
+            role="progressbar"
+            aria-valuenow={progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Tiến độ lượt nghe"
+            className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]"
+          >
+            <div
+              className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          {usedTtsFallback && (
+            <p className="text-[11.5px] text-[var(--muted)]">
+              Lưu ý: không tìm thấy tệp MP3 cục bộ, đang dùng giọng đọc trình duyệt (TTS).
+            </p>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  // ==================== STANDARD / STUDY4 / REVIEW PLAYER ====================
   return (
     <section
       aria-label="Trình phát audio luyện nghe"
