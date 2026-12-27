@@ -69,6 +69,22 @@ function isPngHeader(buf) {
   return sig.every((byte, idx) => buf[idx] === byte);
 }
 
+function isJpegHeader(buf) {
+  return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+}
+
+function isWebpHeader(buf) {
+  if (buf.length < 12) return false;
+  return (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  );
+}
+
+function isValidImageHeader(buf) {
+  return isJpegHeader(buf) || isPngHeader(buf) || isWebpHeader(buf);
+}
+
 async function checkFileList(urls, { publicDir, minBytes, kind }) {
   const missing = [];
   const invalid = [];
@@ -93,13 +109,13 @@ async function checkFileList(urls, { publicDir, minBytes, kind }) {
       continue;
     }
 
-    const magic = await readMagic(filePath, 8);
+    const magic = await readMagic(filePath, 12);
     if (kind === 'audio' && !isMp3Header(magic)) {
       invalid.push(`${url} (invalid MP3 header: ${magic.subarray(0, 4).toString('hex')})`);
       continue;
     }
-    if (kind === 'image' && !isPngHeader(magic)) {
-      invalid.push(`${url} (invalid PNG header: ${magic.toString('hex')})`);
+    if (kind === 'image' && !isValidImageHeader(magic)) {
+      invalid.push(`${url} (invalid image header: ${magic.subarray(0, 8).toString('hex')})`);
       continue;
     }
 

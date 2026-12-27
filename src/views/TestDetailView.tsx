@@ -247,7 +247,7 @@ export function TestDetailView() {
           <div
             role="tablist"
             aria-label="Chế độ làm bài"
-            className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border)]"
+            className="scrollbar-none flex items-center gap-1 overflow-x-auto border-b border-[var(--border)]"
           >
             {(
               [

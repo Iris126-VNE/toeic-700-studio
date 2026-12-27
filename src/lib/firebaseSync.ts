@@ -1,21 +1,35 @@
-import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
-import {
-  GoogleAuthProvider,
-  getAuth,
-  getRedirectResult,
-  onAuthStateChanged,
-  signInWithPopup,
-  signInWithRedirect,
-  signOut,
-  type User,
-} from 'firebase/auth';
-import { doc, getDoc, getFirestore, setDoc } from 'firebase/firestore';
+import type { FirebaseApp } from 'firebase/app';
+import type { User } from 'firebase/auth';
 import {
   BAKED_FIREBASE_CONFIG,
   type FirebaseWebConfig,
 } from '../config/firebaseConfig';
 import type { UserState } from '../types/toeic';
 import { normalizeUserState } from './mergeState';
+
+type FirebaseModules = {
+  app: typeof import('firebase/app');
+  auth: typeof import('firebase/auth');
+  firestore: typeof import('firebase/firestore');
+};
+
+let firebaseModulesPromise: Promise<FirebaseModules> | null = null;
+
+function loadFirebaseModules(): Promise<FirebaseModules> {
+  if (!firebaseModulesPromise) {
+    firebaseModulesPromise = Promise.all([
+      import('firebase/app'),
+      import('firebase/auth'),
+      import('firebase/firestore'),
+    ])
+      .then(([app, auth, firestore]) => ({ app, auth, firestore }))
+      .catch((err) => {
+        firebaseModulesPromise = null;
+        throw err;
+      });
+  }
+  return firebaseModulesPromise;
+}
 
 export const FIREBASE_CONFIG_STORAGE_KEY = 'toeic700_firebase_config_v1';
 export const MAX_FIRESTORE_STATE_BYTES = 950_000;
@@ -426,10 +440,12 @@ function resetActiveFirebaseApp(): void {
   const prev = activeApp;
   activeApp = null;
   activeConfigKey = null;
-  if (prev) {
-    void deleteApp(prev).catch(() => {
-      // Ignore cleanup errors when swapping runtime config.
-    });
+  if (prev && firebaseModulesPromise) {
+    void firebaseModulesPromise
+      .then(({ app }) => app.deleteApp(prev))
+      .catch(() => {
+        // Ignore cleanup errors when swapping runtime config.
+      });
   }
 }
 
@@ -461,27 +477,32 @@ export function hasMeaningfulProgress(state: UserState): boolean {
     state.attempts.length > 0 ||
     state.completedRoadmapDays.length > 0 ||
     Object.keys(state.mistakes).length > 0 ||
-    Object.keys(state.srs).length > 0
+    Object.keys(state.srs).length > 0 ||
+    (state.customSrsCards?.length ?? 0) > 0
   );
 }
 
-function getOrCreateFirebaseApp(): FirebaseApp | null {
+async function getOrCreateFirebaseContext(): Promise<{
+  firebaseApp: FirebaseApp;
+  modules: FirebaseModules;
+} | null> {
   const { config } = getActiveFirebaseConfig();
   if (!config) {
     resetActiveFirebaseApp();
     return null;
   }
 
+  const modules = await loadFirebaseModules();
   const nextKey = JSON.stringify(config);
   if (activeApp && activeConfigKey === nextKey) {
-    return activeApp;
+    return { firebaseApp: activeApp, modules };
   }
 
   resetActiveFirebaseApp();
   appCounter += 1;
-  activeApp = initializeApp(config, `toeic700-app-${appCounter}`);
+  activeApp = modules.app.initializeApp(config, `toeic700-app-${appCounter}`);
   activeConfigKey = nextKey;
-  return activeApp;
+  return { firebaseApp: activeApp, modules };
 }
 
 function toAuthUser(user: User): AuthUser {
@@ -567,52 +588,66 @@ export function subscribeGoogleAuth(
   callback: (user: AuthUser | null) => void,
   onAuthError?: (message: string) => void,
 ): () => void {
-  const app = getOrCreateFirebaseApp();
-  if (!app) {
+  // Never download the Firebase SDK for guest users when no Firebase config is active.
+  if (!getActiveFirebaseConfig().config) {
     callback(null);
     return () => {};
   }
 
   let cancelled = false;
-  try {
-    const auth = getAuth(app);
-    void getRedirectResult(auth).catch((err) => {
-      if (!cancelled && onAuthError) {
+  let innerUnsubscribe: (() => void) | null = null;
+
+  void getOrCreateFirebaseContext()
+    .then((ctx) => {
+      if (cancelled) return;
+      if (!ctx) {
+        callback(null);
+        return;
+      }
+      const auth = ctx.modules.auth.getAuth(ctx.firebaseApp);
+      void ctx.modules.auth.getRedirectResult(auth).catch((err) => {
+        if (!cancelled && onAuthError) {
+          onAuthError(formatFirebaseAuthError(err));
+        }
+      });
+      innerUnsubscribe = ctx.modules.auth.onAuthStateChanged(auth, (fbUser) => {
+        if (!cancelled) {
+          callback(fbUser ? toAuthUser(fbUser) : null);
+        }
+      });
+    })
+    .catch((err) => {
+      if (cancelled) return;
+      if (onAuthError) {
         onAuthError(formatFirebaseAuthError(err));
       }
+      callback(null);
     });
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      callback(fbUser ? toAuthUser(fbUser) : null);
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  } catch (err) {
-    if (onAuthError) {
-      onAuthError(formatFirebaseAuthError(err));
-    }
-    callback(null);
-    return () => {};
-  }
+
+  return () => {
+    cancelled = true;
+    innerUnsubscribe?.();
+    innerUnsubscribe = null;
+  };
 }
 
 export async function signInWithGoogleAccount(options?: {
   forceAccountPicker?: boolean;
 }): Promise<{ user: AuthUser | null; redirecting: boolean }> {
-  const app = getOrCreateFirebaseApp();
-  if (!app) {
+  const ctx = await getOrCreateFirebaseContext();
+  if (!ctx) {
     throw new Error('Chưa cấu hình Firebase. Vui lòng dán firebaseConfig trong mục Cài đặt.');
   }
 
-  const auth = getAuth(app);
-  const provider = new GoogleAuthProvider();
+  const { auth: authMod } = ctx.modules;
+  const auth = authMod.getAuth(ctx.firebaseApp);
+  const provider = new authMod.GoogleAuthProvider();
   if (options?.forceAccountPicker !== false) {
     provider.setCustomParameters({ prompt: 'select_account' });
   }
 
   try {
-    const cred = await signInWithPopup(auth, provider);
+    const cred = await authMod.signInWithPopup(auth, provider);
     return { user: toAuthUser(cred.user), redirecting: false };
   } catch (err) {
     const code = getErrorCode(err);
@@ -620,7 +655,7 @@ export async function signInWithGoogleAccount(options?: {
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'
     ) {
-      await signInWithRedirect(auth, provider);
+      await authMod.signInWithRedirect(auth, provider);
       return { user: null, redirecting: true };
     }
     throw new Error(formatFirebaseAuthError(err));
@@ -629,20 +664,22 @@ export async function signInWithGoogleAccount(options?: {
 
 export async function signOutGoogleAccount(): Promise<void> {
   if (!activeApp) return;
-  const auth = getAuth(activeApp);
-  await signOut(auth);
+  const modules = await loadFirebaseModules();
+  const auth = modules.auth.getAuth(activeApp);
+  await modules.auth.signOut(auth);
 }
 
 export async function pullFirestoreUserState(
   uid: string,
 ): Promise<{ ok: true; state: UserState | null } | { ok: false; error: string }> {
-  const app = getOrCreateFirebaseApp();
-  if (!app) {
+  const ctx = await getOrCreateFirebaseContext();
+  if (!ctx) {
     return { ok: false, error: 'Chưa cấu hình Firebase.' };
   }
 
   try {
-    const db = getFirestore(app);
+    const { doc, getDoc, getFirestore } = ctx.modules.firestore;
+    const db = getFirestore(ctx.firebaseApp);
     const snap = await getDoc(doc(db, 'users', uid, 'toeic700', 'state'));
     if (!snap.exists()) {
       return { ok: true, state: null };
@@ -662,8 +699,8 @@ export async function pushFirestoreUserState(
   state: UserState,
   email?: string | null,
 ): Promise<{ ok: true; syncedAt: string } | { ok: false; error: string }> {
-  const app = getOrCreateFirebaseApp();
-  if (!app) {
+  const ctx = await getOrCreateFirebaseContext();
+  if (!ctx) {
     return { ok: false, error: 'Chưa cấu hình Firebase.' };
   }
 
@@ -677,7 +714,8 @@ export async function pushFirestoreUserState(
   const syncedAt = new Date().toISOString();
 
   try {
-    const db = getFirestore(app);
+    const { doc, getFirestore, setDoc } = ctx.modules.firestore;
+    const db = getFirestore(ctx.firebaseApp);
     await setDoc(doc(db, 'users', uid, 'toeic700', 'state'), {
       state: firestoreSafeState,
       updatedAt: firestoreSafeState.updatedAt,

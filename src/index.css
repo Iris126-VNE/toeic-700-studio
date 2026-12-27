@@ -118,6 +118,15 @@ body {
   outline-offset: 2px;
 }
 
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes iig-wave-pulse {
   0%,
   100% {

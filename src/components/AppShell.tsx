@@ -4,13 +4,17 @@ import {
   BarChart3,
   BookOpen,
   CalendarDays,
+  CheckCircle2,
   Cloud,
+  Info,
   Layers,
   LogOut,
   Moon,
   RefreshCw,
   Settings,
   Sun,
+  AlertTriangle,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useApp, type NavTab } from '../context/AppContext';
@@ -105,6 +109,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     guestHasProgressToImport,
     saveStatus,
     activeSession,
+    toast,
+    dismissToast,
     toggleTheme,
     setFontSize,
     signInWithGoogle,
@@ -116,10 +122,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useApp();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [syncingMenu, setSyncingMenu] = useState(false);
   const [importingGuest, setImportingGuest] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!loginModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLoginModalOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [loginModalOpen]);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -157,15 +173,69 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   const dueSrsCount = useMemo(
-    () => getDueSrsCards(SRS_DECK, state.srs, new Date().toISOString()).length,
-    [state.srs],
+    () =>
+      getDueSrsCards(
+        [...(state.customSrsCards ?? []), ...SRS_DECK],
+        state.srs,
+        new Date().toISOString(),
+      ).length,
+    [state.customSrsCards, state.srs],
   );
+
+  const renderToast = () => {
+    if (!toast) return null;
+    const toneStyle =
+      toast.tone === 'warn'
+        ? {
+            backgroundColor: 'var(--warn-bg)',
+            borderColor: 'var(--warn-border)',
+            color: 'var(--warn-text)',
+          }
+        : toast.tone === 'info'
+          ? {
+              backgroundColor: 'var(--accent-soft)',
+              borderColor: 'var(--accent)',
+              color: 'var(--accent)',
+            }
+          : {
+              backgroundColor: 'var(--ok-bg)',
+              borderColor: 'var(--ok-border)',
+              color: 'var(--ok-text)',
+            };
+    const ToastIcon =
+      toast.tone === 'warn' ? AlertTriangle : toast.tone === 'info' ? Info : CheckCircle2;
+
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-20 right-4 z-[60] max-w-[360px] lg:bottom-5 lg:right-5"
+      >
+        <div
+          style={toneStyle}
+          className="pointer-events-auto flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold shadow-lg"
+        >
+          <ToastIcon className="h-4 w-4 shrink-0" strokeWidth={2.1} />
+          <span className="leading-snug">{toast.message}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Đóng thông báo"
+            className="ml-1 rounded p-0.5 opacity-75 hover:opacity-100 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={2.2} />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   // Focus Mode: hide navigation chrome completely so the study/exam canvas gets full width.
   if (activeSession !== null) {
     return (
       <main className="min-h-screen w-full bg-[var(--bg)] text-[var(--ink)]">
         {children}
+        {renderToast()}
       </main>
     );
   }
@@ -192,7 +262,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const handleLoginClick = () => {
     if (firebaseConfigSource === 'none') {
-      handleOpenFirebaseSetup();
+      setLoginModalOpen(true);
       return;
     }
     void signInWithGoogle();
@@ -694,6 +764,92 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })}
       </nav>
+      {/* Friendly Non-Intimidating Login Choice Modal */}
+      {loginModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="login-choice-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div
+            aria-hidden="true"
+            onClick={() => setLoginModalOpen(false)}
+            className="absolute inset-0"
+          />
+          <div className="relative w-full max-w-[460px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2
+                  id="login-choice-title"
+                  className="text-[17px] font-bold text-[var(--ink)]"
+                >
+                  Đăng nhập &amp; Đồng bộ tiến độ
+                </h2>
+                <p className="text-[13px] text-[var(--muted)]">
+                  Hiện bạn vẫn đang học bình thường ở chế độ khách (lưu ngay trên máy này).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoginModalOpen(false)}
+                aria-label="Đóng hộp thoại đăng nhập"
+                className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] cursor-pointer"
+              >
+                <X className="h-4.5 w-4.5" strokeWidth={2} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <GoogleGMark className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="text-[14px] font-bold text-[var(--ink)]">
+                    Đăng nhập Gmail (Bộ nhớ riêng từng tài khoản)
+                  </div>
+                </div>
+                <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+                  Tách biệt hoàn toàn lịch sử làm bài, thẻ Flashcards và bản nháp theo từng tài khoản Google — đăng nhập ở điện thoại hay máy tính đều thấy ngay.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginModalOpen(false);
+                    handleOpenFirebaseSetup();
+                  }}
+                  className="w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+                >
+                  Mở hướng dẫn gắn Firebase (2 phút)
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-[13.5px] font-bold text-[var(--ink)]">
+                  <Cloud className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+                  Hoặc dùng Đồng bộ GitHub Gist / Sao lưu JSON ngay
+                </div>
+                <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+                  Không cần tạo Firebase — sao lưu nhanh bằng file JSON hoặc đồng bộ tự động qua Private GitHub Gist.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginModalOpen(false);
+                    handleNavigate('settings');
+                  }}
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                >
+                  Mở Đồng bộ &amp; Sao lưu
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renderToast()}
     </div>
   );
 }

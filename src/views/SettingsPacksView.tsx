@@ -30,7 +30,7 @@ import { buildPairingLink } from '../lib/cloudSync';
 import { FIRESTORE_SECURITY_RULES } from '../lib/firebaseSync';
 import { createCustomPackTemplate, validateCustomPack } from '../lib/packValidator';
 import { deleteCustomPack, saveCustomPack } from '../lib/storage';
-import type { CustomPack, UserState } from '../types/toeic';
+import type { CustomPack, PartNumber, SrsCard, UserState } from '../types/toeic';
 
 const FONT_SIZES: readonly (15 | 17 | 19)[] = [15, 17, 19];
 const GITHUB_NEW_TOKEN_URL =
@@ -211,6 +211,49 @@ export function validateBackupState(raw: unknown): {
     }
   }
 
+  let validatedCustomCards: SrsCard[] | undefined;
+  if (raw.customSrsCards !== undefined) {
+    if (!Array.isArray(raw.customSrsCards)) {
+      return {
+        valid: false,
+        error: 'Trường "customSrsCards" phải là một mảng hợp lệ.',
+      };
+    }
+    const cleanCards: SrsCard[] = [];
+    for (const card of raw.customSrsCards) {
+      if (
+        !isPlainObject(card) ||
+        typeof card.id !== 'string' ||
+        !card.id.trim() ||
+        (card.category !== 'paraphrase' && card.category !== 'collocation') ||
+        typeof card.front !== 'string' ||
+        typeof card.back !== 'string' ||
+        typeof card.vnMeaning !== 'string' ||
+        typeof card.exampleEn !== 'string' ||
+        !Array.isArray(card.partFocus) ||
+        !card.partFocus.every((p) => typeof p === 'number' && Number.isInteger(p) && p >= 1 && p <= 7)
+      ) {
+        return {
+          valid: false,
+          error: 'Có thẻ cá nhân trong "customSrsCards" không đúng cấu trúc dữ liệu.',
+        };
+      }
+      cleanCards.push({
+        id: card.id.trim(),
+        category: card.category,
+        front: card.front.trim(),
+        back: card.back.trim(),
+        vnMeaning: card.vnMeaning.trim(),
+        exampleEn: card.exampleEn.trim(),
+        partFocus: card.partFocus as PartNumber[],
+        ...(typeof card.trapTag === 'string' ? { trapTag: card.trapTag as SrsCard['trapTag'] } : {}),
+      });
+    }
+    if (cleanCards.length > 0) {
+      validatedCustomCards = cleanCards;
+    }
+  }
+
   return {
     valid: true,
     state: {
@@ -225,6 +268,7 @@ export function validateBackupState(raw: unknown): {
       attempts: raw.attempts as UserState['attempts'],
       mistakes: raw.mistakes as UserState['mistakes'],
       srs: raw.srs as UserState['srs'],
+      ...(validatedCustomCards ? { customSrsCards: validatedCustomCards } : {}),
       updatedAt:
         typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
           ? raw.updatedAt
@@ -261,6 +305,7 @@ export function SettingsPacksView() {
     signOutGoogle,
     applyFirebaseConfigInput,
     removeRuntimeFirebaseConfig,
+    showToast,
   } = useApp();
 
   // --- Section 0: Firebase Google Auth & Isolated Per-UID Storage ---
@@ -438,6 +483,7 @@ export function SettingsPacksView() {
     try {
       await copyTextToClipboard(url);
       setCopiedUrl(url);
+      showToast('Đã sao chép địa chỉ LAN', 'ok');
       setTimeout(() => {
         setCopiedUrl((prev) => (prev === url ? null : prev));
       }, 2000);
@@ -505,6 +551,7 @@ export function SettingsPacksView() {
       const link = buildPairingLink(window.location.href, cloudConfig);
       await copyTextToClipboard(link);
       setCopiedPairingLink(true);
+      showToast('Đã sao chép link ghép sang điện thoại', 'ok');
       setCloudBanner({
         tone: 'ok',
         message: 'Đã sao chép link ghép sang điện thoại. Hãy gửi riêng cho chính mình (Zalo/Telegram Cloud).',
@@ -578,6 +625,7 @@ export function SettingsPacksView() {
     try {
       await copyTextToClipboard(FIRESTORE_SECURITY_RULES);
       setCopiedRules(true);
+      showToast('Đã sao chép Firestore Security Rules', 'ok');
       window.setTimeout(() => setCopiedRules(false), 2000);
     } catch {
       setFirebaseBanner({

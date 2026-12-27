@@ -147,7 +147,7 @@ async function main() {
     issues.push(`Expected 12 unique imageUrls across Part 1-4, found ${imageUrls.length}`);
   }
   for (const img of imageUrls) {
-    if (!img.startsWith('/images/part1/') || !img.endsWith('.png')) {
+    if (!img.startsWith('/images/part1/') || !img.endsWith('.jpg')) {
       issues.push(`Unexpected Part 1 imageUrl format: "${img}"`);
     }
   }

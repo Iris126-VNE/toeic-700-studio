@@ -86,6 +86,7 @@ export function createAudioQueuePlayer(
   callbacks?: AudioQueueCallbacks,
   deps?: AudioQueueDeps,
 ): AudioQueueController {
+  const usingBrowserAudio = !deps?.createAudio && typeof Audio !== 'undefined';
   const createAudio =
     deps?.createAudio ??
     (typeof Audio !== 'undefined'
@@ -103,8 +104,47 @@ export function createAudioQueuePlayer(
   let currentIndex = 0;
   let nextTurnIndexOnResume: number | null = null;
   let currentAudio: AudioLike | null = null;
+  let preloadAudio: HTMLAudioElement | null = null;
+  let preloadedSrc: string | null = null;
   let currentUtterance: UtteranceLike | null = null;
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearPreload = () => {
+    if (preloadAudio) {
+      try {
+        preloadAudio.pause();
+        preloadAudio.removeAttribute('src');
+        preloadAudio.load();
+      } catch {
+        // Ignore cleanup errors on background preload element.
+      }
+      preloadAudio = null;
+    }
+    preloadedSrc = null;
+  };
+
+  const preloadNextTurn = (index: number) => {
+    if (!usingBrowserAudio) return;
+    const nextUrl = turns[index + 1]?.audioUrl;
+    if (!nextUrl) {
+      clearPreload();
+      return;
+    }
+    const resolvedNext = resolveAssetUrl(nextUrl) ?? nextUrl;
+    if (preloadedSrc === resolvedNext) return;
+    clearPreload();
+    try {
+      const el = new Audio();
+      el.preload = 'auto';
+      el.src = resolvedNext;
+      el.load();
+      preloadAudio = el;
+      preloadedSrc = resolvedNext;
+    } catch {
+      preloadAudio = null;
+      preloadedSrc = null;
+    }
+  };
 
   const setPlaying = (next: boolean) => {
     if (playing !== next) {
@@ -122,6 +162,7 @@ export function createAudioQueuePlayer(
 
   const cleanupActiveMedia = () => {
     clearPendingTimer();
+    clearPreload();
     nextTurnIndexOnResume = null;
     if (currentAudio) {
       const audio = currentAudio;
@@ -153,6 +194,7 @@ export function createAudioQueuePlayer(
   const completeRun = (myRunId: number) => {
     if (myRunId !== runId) return;
     clearPendingTimer();
+    clearPreload();
     nextTurnIndexOnResume = null;
     paused = false;
     usingTts = false;
@@ -227,6 +269,7 @@ export function createAudioQueuePlayer(
     }
 
     currentIndex = index;
+    preloadNextTurn(index);
     callbacks?.onTurnChange?.(index);
     if (myRunId !== runId || paused) return;
 

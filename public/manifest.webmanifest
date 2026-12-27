@@ -1,0 +1,19 @@
+{
+  "name": "TOEIC 700 Studio",
+  "short_name": "TOEIC 700",
+  "description": "Luyện thi TOEIC mục tiêu 700 điểm chuẩn Study4 & IIG CBT",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#35509A",
+  "background_color": "#F4F6F9",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

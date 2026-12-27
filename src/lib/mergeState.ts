@@ -1,9 +1,52 @@
 import type {
   AttemptRecord,
   MistakeEntry,
+  PartNumber,
+  SrsCard,
   SrsCardState,
   UserState,
 } from '../types/toeic';
+
+function normalizeCustomSrsCards(raw: unknown): SrsCard[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: SrsCard[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Partial<SrsCard>;
+    if (
+      typeof obj.id !== 'string' ||
+      !obj.id.trim() ||
+      (obj.category !== 'paraphrase' && obj.category !== 'collocation') ||
+      typeof obj.front !== 'string' ||
+      !obj.front.trim() ||
+      typeof obj.back !== 'string' ||
+      typeof obj.vnMeaning !== 'string' ||
+      typeof obj.exampleEn !== 'string'
+    ) {
+      continue;
+    }
+    const id = obj.id.trim();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const partFocus = Array.isArray(obj.partFocus)
+      ? obj.partFocus.filter(
+          (p): p is PartNumber => typeof p === 'number' && Number.isInteger(p) && p >= 1 && p <= 7,
+        )
+      : [];
+    result.push({
+      id,
+      category: obj.category,
+      front: obj.front.trim(),
+      back: obj.back.trim(),
+      vnMeaning: obj.vnMeaning.trim(),
+      exampleEn: obj.exampleEn.trim(),
+      partFocus: partFocus.length > 0 ? partFocus : [5, 7],
+      ...(obj.trapTag ? { trapTag: obj.trapTag } : {}),
+    });
+  }
+  return result;
+}
 
 export function createDefaultUserState(): UserState {
   return {
@@ -31,6 +74,8 @@ export function normalizeUserState(raw: unknown): UserState {
       ? obj.fontSize
       : fallback.fontSize;
 
+  const customSrsCards = normalizeCustomSrsCards(obj.customSrsCards);
+
   return {
     version: 1,
     theme: obj.theme === 'dark' ? 'dark' : 'light',
@@ -49,6 +94,7 @@ export function normalizeUserState(raw: unknown): UserState {
       obj.srs && typeof obj.srs === 'object' && !Array.isArray(obj.srs)
         ? obj.srs
         : {},
+    ...(customSrsCards.length > 0 ? { customSrsCards } : {}),
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
   };
 }
@@ -176,6 +222,19 @@ export function mergeUserStates(localInput: UserState, remoteInput: UserState): 
   const remoteIsNewer = compareIso(remote.updatedAt, local.updatedAt) > 0;
   const prefSource = remoteIsNewer ? remote : local;
 
+  // Union custom personal flashcards by id; newer snapshot wins on conflicting metadata.
+  const customCardMap = new Map<string, SrsCard>();
+  for (const card of local.customSrsCards ?? []) {
+    customCardMap.set(card.id, card);
+  }
+  for (const card of remote.customSrsCards ?? []) {
+    const existing = customCardMap.get(card.id);
+    if (!existing || remoteIsNewer) {
+      customCardMap.set(card.id, card);
+    }
+  }
+  const mergedCustomCards = Array.from(customCardMap.values());
+
   return {
     version: 1,
     theme: prefSource.theme,
@@ -186,6 +245,7 @@ export function mergeUserStates(localInput: UserState, remoteInput: UserState): 
     attempts,
     mistakes,
     srs,
+    ...(mergedCustomCards.length > 0 ? { customSrsCards: mergedCustomCards } : {}),
     updatedAt: prefSource.updatedAt,
   };
 }

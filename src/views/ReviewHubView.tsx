@@ -8,10 +8,13 @@ import {
   Clock,
   FlipHorizontal2,
   Gauge,
+  Plus,
   RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import { GraphicRenderer } from '../components/GraphicRenderer';
 import { ListeningPlayer } from '../components/ListeningPlayer';
@@ -40,7 +43,7 @@ import type {
 type SubTab = 'mistakes' | 'srs' | 'analytics';
 type MistakeStatusFilter = 'open' | 'mastered' | 'all';
 type SrsViewMode = 'flashcard' | 'browse';
-type SrsCategoryFilter = 'all' | 'paraphrase' | 'collocation';
+type SrsCategoryFilter = 'all' | 'custom' | 'paraphrase' | 'collocation';
 type AnalyticsSourceFilter = 'all' | 'builtin' | 'custom';
 
 const ALL_PARTS: readonly PartNumber[] = [1, 2, 3, 4, 5, 6, 7];
@@ -179,7 +182,15 @@ export function ReviewHubView({
   initialSubtab,
   mode = 'study',
 }: ReviewHubViewProps = {}) {
-  const { state, customPacks, startSession, recordSrsReview } = useApp();
+  const {
+    state,
+    customPacks,
+    startSession,
+    recordSrsReview,
+    addCustomSrsCard,
+    deleteCustomSrsCard,
+    showToast,
+  } = useApp();
 
   const resolvedInitial: SubTab =
     mode === 'analytics' ? 'analytics' : initialSubtab && initialSubtab !== 'analytics' ? initialSubtab : 'srs';
@@ -207,6 +218,14 @@ export function ReviewHubView({
   const [reviewedInVisit, setReviewedInVisit] = useState(0);
   const [srsSearch, setSrsSearch] = useState('');
   const [srsCategory, setSrsCategory] = useState<SrsCategoryFilter>('all');
+  const [addCardOpen, setAddCardOpen] = useState(false);
+  const [newCardCategory, setNewCardCategory] = useState<'paraphrase' | 'collocation'>('collocation');
+  const [newCardFront, setNewCardFront] = useState('');
+  const [newCardBack, setNewCardBack] = useState('');
+  const [newCardMeaning, setNewCardMeaning] = useState('');
+  const [newCardExample, setNewCardExample] = useState('');
+  const [newCardParts, setNewCardParts] = useState<PartNumber[]>([5, 7]);
+  const [newCardError, setNewCardError] = useState<string | null>(null);
 
   // --- Subtab 3: Analytics state ---
   const [sourceFilter, setSourceFilter] = useState<AnalyticsSourceFilter>('all');
@@ -266,16 +285,70 @@ export function ReviewHubView({
     [state.mistakes, customPacks, partFilter],
   );
 
-  // Derived SRS data
+  // Derived SRS data (personal custom flashcards + built-in 128 cards)
+  const customCards = useMemo(() => state.customSrsCards ?? [], [state.customSrsCards]);
+  const customCardIdSet = useMemo(
+    () => new Set(customCards.map((c) => c.id)),
+    [customCards],
+  );
+  const combinedDeck = useMemo(
+    () => [...customCards, ...SRS_DECK],
+    [customCards],
+  );
   const dueCards = useMemo(
-    () => getDueSrsCards(SRS_DECK, state.srs, new Date().toISOString()),
-    [state.srs],
+    () => getDueSrsCards(combinedDeck, state.srs, new Date().toISOString()),
+    [combinedDeck, state.srs],
   );
   const learnedCount = useMemo(
     () => Object.values(state.srs).filter((s) => s.repetitions >= 1).length,
     [state.srs],
   );
   const currentCard = dueCards[0] ?? null;
+
+  const handleToggleNewCardPart = (p: PartNumber) => {
+    setNewCardParts((prev) => {
+      if (prev.includes(p)) {
+        const next = prev.filter((item) => item !== p);
+        return next.length > 0 ? next : [p];
+      }
+      return [...prev, p].sort((a, b) => a - b);
+    });
+  };
+
+  const handleCreateCustomCard = () => {
+    const front = newCardFront.trim();
+    const back = newCardBack.trim();
+    const vnMeaning = newCardMeaning.trim();
+    if (!front) {
+      setNewCardError('Vui lòng nhập từ / cụm từ tiếng Anh (mặt trước).');
+      return;
+    }
+    if (!vnMeaning) {
+      setNewCardError('Vui lòng nhập nghĩa tiếng Việt.');
+      return;
+    }
+    addCustomSrsCard({
+      category: newCardCategory,
+      front,
+      back: back || front,
+      vnMeaning,
+      exampleEn: newCardExample.trim() || `Example sentence using "${front}".`,
+      partFocus: newCardParts,
+    });
+    setNewCardFront('');
+    setNewCardBack('');
+    setNewCardMeaning('');
+    setNewCardExample('');
+    setNewCardParts([5, 7]);
+    setNewCardError(null);
+    setAddCardOpen(false);
+    showToast('Đã lưu thẻ vào Flashcards cá nhân', 'ok');
+  };
+
+  const handleDeleteCustomCard = (cardId: string) => {
+    deleteCustomSrsCard(cardId);
+    showToast('Đã xóa thẻ khỏi Flashcards cá nhân', 'info');
+  };
 
   useEffect(() => {
     setFlipped(false);
@@ -346,8 +419,14 @@ export function ReviewHubView({
 
   const filteredBrowseCards = useMemo(() => {
     const q = srsSearch.trim().toLowerCase();
-    return SRS_DECK.filter((card) => {
-      if (srsCategory !== 'all' && card.category !== srsCategory) return false;
+    return combinedDeck.filter((card) => {
+      if (srsCategory === 'custom' && !customCardIdSet.has(card.id)) return false;
+      if (
+        (srsCategory === 'paraphrase' || srsCategory === 'collocation') &&
+        card.category !== srsCategory
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         card.front.toLowerCase().includes(q) ||
@@ -356,7 +435,7 @@ export function ReviewHubView({
         card.exampleEn.toLowerCase().includes(q)
       );
     });
-  }, [srsSearch, srsCategory]);
+  }, [combinedDeck, customCardIdSet, srsSearch, srsCategory]);
 
   // Derived Analytics data
   const scoreSummary = useMemo(
@@ -857,9 +936,17 @@ export function ReviewHubView({
                 <div className="text-[11.5px] font-medium text-[var(--muted)]">Đã học</div>
                 <div className="font-score text-[22px] font-bold leading-tight text-[var(--ink)]">
                   {learnedCount}
-                  <span className="text-[13px] font-medium text-[var(--muted)]"> / {SRS_DECK.length}</span>
+                  <span className="text-[13px] font-medium text-[var(--muted)]"> / {combinedDeck.length}</span>
                 </div>
               </div>
+              {customCards.length > 0 && (
+                <div>
+                  <div className="text-[11.5px] font-medium text-[var(--muted)]">Thẻ của tôi</div>
+                  <div className="font-score text-[22px] font-bold leading-tight text-[var(--accent)]">
+                    {customCards.length}
+                  </div>
+                </div>
+              )}
               {reviewedInVisit > 0 && (
                 <div>
                   <div className="text-[11.5px] font-medium text-[var(--muted)]">Vừa ôn</div>
@@ -873,37 +960,206 @@ export function ReviewHubView({
               )}
             </div>
 
-            <div
-              role="group"
-              aria-label="Chế độ xem thẻ SRS"
-              className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 sm:inline-flex"
-            >
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                aria-pressed={srsMode === 'flashcard'}
-                onClick={() => setSrsMode('flashcard')}
-                className={`rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
-                  srsMode === 'flashcard'
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
+                onClick={() => {
+                  setAddCardOpen((v) => !v);
+                  setNewCardError(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
               >
-                Chế độ ôn thẻ (Flashcard)
+                <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
+                Thêm thẻ từ mới
               </button>
-              <button
-                type="button"
-                aria-pressed={srsMode === 'browse'}
-                onClick={() => setSrsMode('browse')}
-                className={`rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
-                  srsMode === 'browse'
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
+
+              <div
+                role="group"
+                aria-label="Chế độ xem thẻ SRS"
+                className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 sm:inline-flex"
               >
-                Tra cứu toàn bộ {SRS_DECK.length} thẻ
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={srsMode === 'flashcard'}
+                  onClick={() => setSrsMode('flashcard')}
+                  className={`rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
+                    srsMode === 'flashcard'
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  Ôn thẻ (Flashcard)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={srsMode === 'browse'}
+                  onClick={() => setSrsMode('browse')}
+                  className={`rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
+                    srsMode === 'browse'
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  Tra cứu ({combinedDeck.length})
+                </button>
+              </div>
             </div>
           </section>
+
+          {/* Inline Create Personal Flashcard Form */}
+          {addCardOpen && (
+            <section
+              aria-label="Tạo thẻ Flashcard cá nhân"
+              className="rounded-xl border border-[var(--accent)] bg-[var(--surface)] p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-bold text-[var(--ink)]">
+                  + Thêm thẻ từ mới (Lưu riêng theo tài khoản)
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddCardOpen(false);
+                    setNewCardError(null);
+                  }}
+                  aria-label="Đóng biểu mẫu thêm thẻ"
+                  className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="custom-card-front" className="text-[12px] font-semibold text-[var(--ink)]">
+                    Mặt trước (Tiếng Anh) *
+                  </label>
+                  <input
+                    id="custom-card-front"
+                    type="text"
+                    value={newCardFront}
+                    onChange={(e) => {
+                      setNewCardFront(e.target.value);
+                      setNewCardError(null);
+                    }}
+                    placeholder="vd: in compliance with"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-card-back" className="text-[12px] font-semibold text-[var(--ink)]">
+                    Từ tương đương / Paraphrase (English)
+                  </label>
+                  <input
+                    id="custom-card-back"
+                    type="text"
+                    value={newCardBack}
+                    onChange={(e) => setNewCardBack(e.target.value)}
+                    placeholder="vd: in accordance with / adhere to"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-card-meaning" className="text-[12px] font-semibold text-[var(--ink)]">
+                    Nghĩa tiếng Việt *
+                  </label>
+                  <input
+                    id="custom-card-meaning"
+                    type="text"
+                    value={newCardMeaning}
+                    onChange={(e) => {
+                      setNewCardMeaning(e.target.value);
+                      setNewCardError(null);
+                    }}
+                    placeholder="vd: tuân thủ theo quy định"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-card-example" className="text-[12px] font-semibold text-[var(--ink)]">
+                    Câu ví dụ (tùy chọn)
+                  </label>
+                  <input
+                    id="custom-card-example"
+                    type="text"
+                    value={newCardExample}
+                    onChange={(e) => setNewCardExample(e.target.value)}
+                    placeholder="vd: All units must operate in compliance with local rules."
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5">
+                    {(['collocation', 'paraphrase'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={newCardCategory === cat}
+                        onClick={() => setNewCardCategory(cat)}
+                        className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer ${
+                          newCardCategory === cat
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {cat === 'collocation' ? 'Collocation' : 'Paraphrase'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    {ALL_PARTS.map((p) => {
+                      const active = newCardParts.includes(p);
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleToggleNewCardPart(p)}
+                          className={`rounded px-2 py-0.5 font-score text-[11px] font-semibold border cursor-pointer ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+                          }`}
+                        >
+                          P{p}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddCardOpen(false);
+                      setNewCardError(null);
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomCard}
+                    className="rounded-lg bg-[var(--accent)] px-4 py-2 text-[12.5px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                  >
+                    Lưu thẻ
+                  </button>
+                </div>
+              </div>
+
+              {newCardError && (
+                <p className="text-[12.5px] font-semibold" style={{ color: 'var(--err-text)' }}>
+                  {newCardError}
+                </p>
+              )}
+            </section>
+          )}
 
           {srsMode === 'flashcard' ? (
             currentCard ? (
@@ -918,6 +1174,22 @@ export function ReviewHubView({
                     </span>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {customCardIdSet.has(currentCard.id) && (
+                        <>
+                          <span className="rounded bg-[var(--ok-bg)] border border-[var(--ok-border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ok-text)]">
+                            Thẻ của tôi
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomCard(currentCard.id)}
+                            aria-label="Xóa thẻ cá nhân này"
+                            title="Xóa thẻ cá nhân"
+                            className="inline-flex h-6 w-6 items-center justify-center rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--err-border)] hover:text-[var(--err-text)] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        </>
+                      )}
                       {currentCard.partFocus.map((p) => (
                         <span
                           key={p}
@@ -1046,7 +1318,7 @@ export function ReviewHubView({
                   Hoàn tất thẻ đến hạn hôm nay!
                 </h3>
                 <p className="mx-auto mt-1.5 max-w-[46ch] text-[13px] text-[var(--muted)]">
-                  Tất cả {SRS_DECK.length} thẻ Paraphrase &amp; Collocation đã được lên lịch ôn lặp ngắt quãng SM-2. Bạn có thể chuyển sang chế độ Tra cứu để ôn trước bất kỳ thẻ nào.
+                  Tất cả {combinedDeck.length} thẻ Paraphrase &amp; Collocation đã được lên lịch ôn lặp ngắt quãng SM-2. Bạn có thể chuyển sang chế độ Tra cứu để ôn trước bất kỳ thẻ nào.
                 </p>
                 <button
                   type="button"
@@ -1054,7 +1326,7 @@ export function ReviewHubView({
                   className="mt-4 inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                 >
                   <Search className="h-4 w-4" strokeWidth={2} />
-                  Tra cứu toàn bộ {SRS_DECK.length} thẻ
+                  Tra cứu toàn bộ {combinedDeck.length} thẻ
                 </button>
               </div>
             )
@@ -1080,18 +1352,19 @@ export function ReviewHubView({
                 <div
                   role="group"
                   aria-label="Lọc loại thẻ SRS"
-                  className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5"
+                  className="scrollbar-none flex flex-wrap items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5"
                 >
                   {(
                     [
-                      { id: 'all', label: `Tất cả (${SRS_DECK.length})` },
+                      { id: 'all', label: `Tất cả (${combinedDeck.length})` },
+                      { id: 'custom', label: `Thẻ của tôi (${customCards.length})` },
                       {
                         id: 'paraphrase',
-                        label: `Paraphrase (${SRS_DECK.filter((c) => c.category === 'paraphrase').length})`,
+                        label: `Paraphrase (${combinedDeck.filter((c) => c.category === 'paraphrase').length})`,
                       },
                       {
                         id: 'collocation',
-                        label: `Collocation (${SRS_DECK.filter((c) => c.category === 'collocation').length})`,
+                        label: `Collocation (${combinedDeck.filter((c) => c.category === 'collocation').length})`,
                       },
                     ] as const
                   ).map((opt) => {
@@ -1127,6 +1400,7 @@ export function ReviewHubView({
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {filteredBrowseCards.map((card) => {
                     const status = getCardStatusLabel(card, state.srs);
+                    const isCustom = customCardIdSet.has(card.id);
                     return (
                       <article
                         key={card.id}
@@ -1134,9 +1408,16 @@ export function ReviewHubView({
                       >
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
-                              {card.category === 'paraphrase' ? 'Paraphrase ETS' : 'Collocation'}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                                {card.category === 'paraphrase' ? 'Paraphrase ETS' : 'Collocation'}
+                              </span>
+                              {isCustom && (
+                                <span className="rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ok-text)]">
+                                  Thẻ của tôi
+                                </span>
+                              )}
+                            </div>
                             <span
                               className="rounded-md px-2 py-0.5 font-score text-[11px] font-semibold"
                               style={
@@ -1175,14 +1456,27 @@ export function ReviewHubView({
                               </span>
                             ))}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => speakPhrase(card.front)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
-                          >
-                            <Volume2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
-                            Phát âm
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {isCustom && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCustomCard(card.id)}
+                                aria-label={`Xóa thẻ ${card.front}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11.5px] font-semibold text-[var(--muted)] hover:border-[var(--err-border)] hover:text-[var(--err-text)] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                                Xóa
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => speakPhrase(card.front)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                            >
+                              <Volume2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+                              Phát âm
+                            </button>
+                          </div>
                         </div>
                       </article>
                     );

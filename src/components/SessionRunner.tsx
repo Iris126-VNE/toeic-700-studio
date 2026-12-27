@@ -24,9 +24,11 @@ import {
   Headphones,
   Home,
   Image as ImageIcon,
+  Keyboard,
   ListChecks,
   Lock,
   RotateCcw,
+  Save,
   Send,
   ShieldCheck,
   Sparkles,
@@ -38,6 +40,11 @@ import {
 import { useApp } from '../context/AppContext';
 import { PART_TARGET_ACCURACY } from '../data/scoreTable';
 import { resolveAssetUrl } from '../lib/assetUrl';
+import {
+  clearExamDraft,
+  saveExamDraft,
+  type ExamDraft,
+} from '../lib/examDraft';
 import { PART_META_VI, TRAP_LABELS_VI } from '../lib/labels';
 import { rawToScaledListening, rawToScaledReading } from '../lib/scoring';
 import type {
@@ -52,11 +59,13 @@ import type {
   TrapType,
 } from '../types/toeic';
 import { GraphicRenderer } from './GraphicRenderer';
-import { ListeningPlayer } from './ListeningPlayer';
+import { ListeningPlayer, type ListeningPlayerHandle } from './ListeningPlayer';
 import { PassageReader } from './PassageReader';
+import { SelectionWordPopover } from './SelectionWordPopover';
 
 export interface SessionRunnerProps {
   session: BuiltSession;
+  initialDraft?: ExamDraft;
 }
 
 type RunnerPhase = 'active' | 'report' | 'review';
@@ -213,13 +222,16 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-export function SessionRunner({ session }: SessionRunnerProps) {
+export function SessionRunner({ session, initialDraft }: SessionRunnerProps) {
   const {
     state,
+    authUser,
     setFontSize,
     setActiveTab,
     setSelectedTestId,
     recordAttempt,
+    refreshSavedDraft,
+    showToast,
     startSession,
     exitSession,
   } = useApp();
@@ -297,24 +309,42 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   const readingLimitSeconds =
     session.readingTimeLimitSeconds ?? session.timeLimitSeconds;
 
+  const validInitialDraft =
+    initialDraft && initialDraft.session.id === session.id ? initialDraft : undefined;
+  const clampedInitialScreenIdx = validInitialDraft
+    ? Math.max(0, Math.min(Math.max(0, screens.length - 1), validInitialDraft.screenIdx))
+    : 0;
+
   const [phase, setPhase] = useState<RunnerPhase>('active');
   const [iigStage, setIigStage] = useState<IigStage>(() =>
-    isIigCbt ? 'briefing' : 'reading',
+    validInitialDraft ? validInitialDraft.iigStage : isIigCbt ? 'briefing' : 'reading',
   );
-  const [screenIdx, setScreenIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, ChoiceKey>>({});
-  const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
+  const [screenIdx, setScreenIdx] = useState(clampedInitialScreenIdx);
+  const [answers, setAnswers] = useState<Record<string, ChoiceKey>>(() =>
+    validInitialDraft ? { ...validInitialDraft.answers } : {},
+  );
+  const [flagged, setFlagged] = useState<Set<string>>(() =>
+    validInitialDraft ? new Set(validInitialDraft.flagged) : new Set(),
+  );
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [reviewModalFilter, setReviewModalFilter] =
     useState<ReviewModalFilter>('all');
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [passageHighlighterOn, setPassageHighlighterOn] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [confirmSubmitStep, setConfirmSubmitStep] = useState<1 | 2>(1);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(() =>
-    isIigCbt ? null : session.timeLimitSeconds,
+    validInitialDraft
+      ? validInitialDraft.remainingSeconds
+      : isIigCbt
+        ? null
+        : session.timeLimitSeconds,
   );
-  const [elapsedDisplay, setElapsedDisplay] = useState(0);
+  const [elapsedDisplay, setElapsedDisplay] = useState(() =>
+    validInitialDraft ? validInitialDraft.elapsedSeconds : 0,
+  );
   const [activeScreenSeconds, setActiveScreenSeconds] = useState(0);
   const [autoAdvanceRemaining, setAutoAdvanceRemaining] = useState<number | null>(
     null,
@@ -322,8 +352,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   const [choiceTextVisibleByQ, setChoiceTextVisibleByQ] = useState<
     Record<string, boolean>
   >({});
-  const [strictPlayedKeys, setStrictPlayedKeys] = useState<Set<string>>(
-    () => new Set(),
+  const [strictPlayedKeys, setStrictPlayedKeys] = useState<Set<string>>(() =>
+    validInitialDraft ? new Set(validInitialDraft.strictPlayedKeys) : new Set(),
   );
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [submittedAttempt, setSubmittedAttempt] = useState<AttemptRecord | null>(
@@ -346,9 +376,14 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   );
 
   const submittedRef = useRef(false);
-  const totalElapsedRef = useRef(0);
+  const prevSessionIdRef = useRef(session.id);
+  const totalElapsedRef = useRef(validInitialDraft ? validInitialDraft.elapsedSeconds : 0);
   const elapsedByScreenRef = useRef<Record<string, number>>({});
   const answersRef = useRef(answers);
+  const flaggedRef = useRef(flagged);
+  const remainingSecondsRef = useRef(remainingSeconds);
+  const strictPlayedKeysRef = useRef(strictPlayedKeys);
+  const authUidRef = useRef<string | null>(authUser?.uid ?? null);
   const screenRef = useRef(screens[screenIdx]);
   const screenIdxRef = useRef(screenIdx);
   const phaseRef = useRef(phase);
@@ -356,10 +391,28 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   const autoAdvanceStartedKeysRef = useRef<Set<string>>(new Set());
   const autoAdvanceExpectedKeyRef = useRef<string | null>(null);
   const modalOpenRef = useRef(false);
+  const listeningPlayerRef = useRef<ListeningPlayerHandle | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    modalOpenRef.current = confirmExitOpen || confirmSubmitOpen;
-  }, [confirmExitOpen, confirmSubmitOpen]);
+    modalOpenRef.current = confirmExitOpen || confirmSubmitOpen || shortcutsModalOpen;
+  }, [confirmExitOpen, confirmSubmitOpen, shortcutsModalOpen]);
+
+  useEffect(() => {
+    flaggedRef.current = flagged;
+  }, [flagged]);
+
+  useEffect(() => {
+    remainingSecondsRef.current = remainingSeconds;
+  }, [remainingSeconds]);
+
+  useEffect(() => {
+    strictPlayedKeysRef.current = strictPlayedKeys;
+  }, [strictPlayedKeys]);
+
+  useEffect(() => {
+    authUidRef.current = authUser?.uid ?? null;
+  }, [authUser?.uid]);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -490,8 +543,10 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     }
   }, [stopAudioCheck]);
 
-  // Reset all state cleanly if session prop changes without remounting.
+  // Reset all state cleanly only when session prop changes AFTER mount (preserves restored draft).
   useEffect(() => {
+    if (prevSessionIdRef.current === session.id) return;
+    prevSessionIdRef.current = session.id;
     stopAudioCheck();
     submittedRef.current = false;
     totalElapsedRef.current = 0;
@@ -505,6 +560,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     setMobileDrawerOpen(false);
     setReviewModalOpen(false);
     setReviewModalFilter('all');
+    setShortcutsModalOpen(false);
+    setPassageHighlighterOn(false);
     setConfirmExitOpen(false);
     setConfirmSubmitOpen(false);
     setConfirmSubmitStep(1);
@@ -520,6 +577,63 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     setReportKeyFilter('all');
     setExpandedReportQIds(new Set());
   }, [session.id, session.timeLimitSeconds, isIigCbt, stopAudioCheck]);
+
+  const buildDraftSnapshot = useCallback((): ExamDraft => {
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      session,
+      screenIdx: screenIdxRef.current,
+      iigStage: iigStageRef.current,
+      answers: { ...answersRef.current },
+      flagged: Array.from(flaggedRef.current),
+      remainingSeconds: remainingSecondsRef.current,
+      elapsedSeconds: totalElapsedRef.current,
+      strictPlayedKeys: Array.from(strictPlayedKeysRef.current),
+    };
+  }, [session]);
+
+  const persistDraftNow = useCallback(() => {
+    if (
+      submittedRef.current ||
+      phaseRef.current !== 'active' ||
+      iigStageRef.current === 'briefing' ||
+      screens.length === 0
+    ) {
+      return;
+    }
+    saveExamDraft(buildDraftSnapshot(), authUidRef.current);
+  }, [buildDraftSnapshot, screens.length]);
+
+  // Auto-save draft on every answer, flag, screen, stage, or strict-audio update.
+  useEffect(() => {
+    if (phase !== 'active' || iigStage === 'briefing' || submittedRef.current) return;
+    if (screens.length === 0) return;
+    saveExamDraft(
+      {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        session,
+        screenIdx,
+        iigStage,
+        answers,
+        flagged: Array.from(flagged),
+        remainingSeconds: remainingSecondsRef.current,
+        elapsedSeconds: totalElapsedRef.current,
+        strictPlayedKeys: Array.from(strictPlayedKeys),
+      },
+      authUidRef.current,
+    );
+  }, [phase, iigStage, screenIdx, answers, flagged, strictPlayedKeys, session, screens.length]);
+
+  // Periodic 10-second auto-save while exam timer is running.
+  useEffect(() => {
+    if (phase !== 'active' || iigStage === 'briefing' || screens.length === 0) return;
+    const id = window.setInterval(() => {
+      persistDraftNow();
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [phase, iigStage, screens.length, persistDraftNow]);
 
   const currentScreen = screens[screenIdx];
 
@@ -621,10 +735,13 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     };
 
     recordAttempt(attempt, session.roadmapDay);
+    clearExamDraft(authUidRef.current);
+    refreshSavedDraft();
     setSubmittedAttempt(attempt);
     setAutoAdvanceRemaining(null);
     setMobileDrawerOpen(false);
     setReviewModalOpen(false);
+    setShortcutsModalOpen(false);
     setConfirmExitOpen(false);
     setConfirmSubmitOpen(false);
     setConfirmSubmitStep(1);
@@ -632,7 +749,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [recordAttempt, screens, session, stopAudioCheck]);
+  }, [recordAttempt, refreshSavedDraft, screens, session, stopAudioCheck]);
 
   const handleSubmitRef = useRef(handleSubmit);
   useEffect(() => {
@@ -943,6 +1060,17 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     [isIigListeningActive, isIigReadingActive, firstReadingScreenIdx, screens.length],
   );
 
+  const handleSaveDraftAndExit = useCallback(() => {
+    saveExamDraft(buildDraftSnapshot(), authUidRef.current);
+    showToast('Đã lưu nháp bài thi. Bạn có thể tiếp tục bất cứ lúc nào!', 'ok');
+    exitSession();
+  }, [buildDraftSnapshot, showToast, exitSession]);
+
+  const handleDiscardAndExit = useCallback(() => {
+    clearExamDraft(authUidRef.current);
+    exitSession();
+  }, [exitSession]);
+
   const requestExit = useCallback(() => {
     stopAudioCheck();
     if (
@@ -998,11 +1126,13 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     exitSession();
   }, [stopAudioCheck, setSelectedTestId, setActiveTab, exitSession]);
 
-  // Keyboard shortcuts (strictly locks ArrowLeft / P / F during IIG Listening)
+  // Keyboard shortcuts (strictly locks ArrowLeft / P / F / Space / H appropriately)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (confirmSubmitOpen) {
+        if (shortcutsModalOpen) {
+          setShortcutsModalOpen(false);
+        } else if (confirmSubmitOpen) {
           setConfirmSubmitOpen(false);
           setConfirmSubmitStep(1);
         } else if (confirmExitOpen) {
@@ -1030,6 +1160,42 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
       const key = event.key;
       const lower = key.toLowerCase();
+
+      if (key === '?') {
+        event.preventDefault();
+        setShortcutsModalOpen((prev) => !prev);
+        return;
+      }
+
+      if (shortcutsModalOpen) return;
+
+      if (event.code === 'Space' || key === ' ') {
+        const tag = (event.target as HTMLElement | null)?.tagName;
+        if (
+          !isIigCbt &&
+          currentScreen &&
+          currentScreen.part <= 4 &&
+          tag !== 'BUTTON' &&
+          tag !== 'A'
+        ) {
+          event.preventDefault();
+          listeningPlayerRef.current?.togglePlayPause();
+        }
+        return;
+      }
+
+      if (lower === 'h') {
+        const highlighterAllowed = !isIigCbt || phase === 'review';
+        if (
+          highlighterAllowed &&
+          currentScreen &&
+          (currentScreen.part === 6 || currentScreen.part === 7)
+        ) {
+          event.preventDefault();
+          setPassageHighlighterOn((prev) => !prev);
+        }
+        return;
+      }
 
       if (key === 'ArrowRight' || lower === 'n') {
         event.preventDefault();
@@ -1080,8 +1246,10 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     confirmExitOpen,
     confirmSubmitOpen,
     reviewModalOpen,
+    shortcutsModalOpen,
     mobileDrawerOpen,
     phase,
+    isIigCbt,
     isIigBriefing,
     isIigTransition,
     isIigListeningActive,
@@ -2817,6 +2985,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           </div>
 
           <ListeningPlayer
+            ref={listeningPlayerRef}
             turns={resolveQuestionAudioTurns(q)}
             accent={q.accent}
             strictExam={isStrictExam}
@@ -2850,6 +3019,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       return (
         <div className="mx-auto max-w-[780px] space-y-4">
           <ListeningPlayer
+            ref={listeningPlayerRef}
             turns={resolveQuestionAudioTurns(q)}
             accent={q.accent}
             strictExam={isStrictExam}
@@ -2895,6 +3065,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             </div>
 
             <ListeningPlayer
+              ref={listeningPlayerRef}
               turns={group.audioTurns ?? []}
               accent={group.accent}
               strictExam={isStrictExam}
@@ -2963,6 +3134,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               <PassageReader
                 passages={group.passages ?? []}
                 highlightEnabled={!isIigCbt || isReviewMode}
+                highlighterOn={passageHighlighterOn}
+                onToggleHighlighter={() => setPassageHighlighterOn((v) => !v)}
               />
             </div>
 
@@ -3084,6 +3257,17 @@ export function SessionRunner({ session }: SessionRunnerProps) {
               </button>
             )}
 
+            {/* Keyboard shortcuts cheat-sheet button */}
+            <button
+              type="button"
+              onClick={() => setShortcutsModalOpen(true)}
+              title="Phím tắt bàn phím (?)"
+              aria-label="Phím tắt bàn phím"
+              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] font-score text-[13px] font-bold text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              ?
+            </button>
+
             {/* Overview Review Modal trigger */}
             {!isIigListeningActive && (
               <button
@@ -3204,7 +3388,9 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       {/* Main Workspace + Study4 Sticky Right-Hand Question Palette (252px on lg+) */}
       <main className="flex-1 mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-5 sm:py-6">
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_252px] lg:gap-5 lg:items-start">
-          <div className="min-w-0">{renderCurrentContent()}</div>
+          <div ref={workspaceRef} className="min-w-0">
+            {renderCurrentContent()}
+          </div>
 
           <aside
             aria-label="Bảng câu hỏi"
@@ -3214,6 +3400,14 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           </aside>
         </div>
       </main>
+
+      {/* Instant Selection Word Helper (strictly OFF during active IIG CBT exams!) */}
+      <SelectionWordPopover
+        containerRef={workspaceRef}
+        enabled={!isIigCbt || isReviewMode}
+        currentPart={part}
+        paraphrasePairs={currentScreen.questions.flatMap((q) => q.paraphrasePairs ?? [])}
+      />
 
       {/* Sticky Footer Navigation */}
       <footer className="sticky bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]">
@@ -3576,7 +3770,83 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         </div>
       )}
 
-      {/* Clean theme-styled Exit Confirmation Modal */}
+      {/* Keyboard Shortcuts Cheat-Sheet Modal */}
+      {shortcutsModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shortcuts-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div
+            aria-hidden="true"
+            onClick={() => setShortcutsModalOpen(false)}
+            className="absolute inset-0"
+          />
+          <div className="relative w-full max-w-[440px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                  <Keyboard className="h-4.5 w-4.5" strokeWidth={2} />
+                </div>
+                <div>
+                  <h2
+                    id="shortcuts-modal-title"
+                    className="text-[16px] font-bold text-[var(--ink)]"
+                  >
+                    Phím tắt bàn phím
+                  </h2>
+                  <p className="text-[12px] text-[var(--muted)]">
+                    Thao tác nhanh như phòng thi thật
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(false)}
+                aria-label="Đóng bảng phím tắt"
+                className="rounded-lg p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] cursor-pointer"
+              >
+                <X className="h-4.5 w-4.5" strokeWidth={2} />
+              </button>
+            </div>
+
+            <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+              {[
+                { keys: 'A–D / 1–4', desc: 'Chọn nhanh đáp án (màn 1 câu)' },
+                { keys: '← / →', desc: 'Chuyển câu trước / câu tiếp (hoặc P / N)' },
+                { keys: 'Space', desc: 'Phát / tạm dừng audio (chế độ Luyện tập)' },
+                { keys: 'F', desc: 'Gắn cờ xem lại (Mark for Review)' },
+                { keys: 'H', desc: 'Bật / tắt bút highlight (Part 6–7)' },
+                { keys: '?', desc: 'Mở / đóng bảng phím tắt' },
+                { keys: 'Esc', desc: 'Đóng hộp thoại đang mở' },
+              ].map((item) => (
+                <li
+                  key={item.keys}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px]"
+                >
+                  <span className="text-[var(--muted)]">{item.desc}</span>
+                  <kbd className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-score text-[11.5px] font-bold text-[var(--ink)]">
+                    {item.keys}
+                  </kbd>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(false)}
+                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                Đã hiểu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clean theme-styled Exit Confirmation Modal (3 options including Save Draft & Exit) */}
       {confirmExitOpen && (
         <div
           role="dialog"
@@ -3584,7 +3854,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           aria-labelledby="exit-confirm-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         >
-          <div className="w-full max-w-[420px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl">
+          <div className="w-full max-w-[460px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl">
             <div className="flex items-start gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--warn-bg)] text-[var(--warn-text)] border border-[var(--warn-border)]">
                 <AlertTriangle className="h-5 w-5" strokeWidth={2} />
@@ -3601,23 +3871,31 @@ export function SessionRunner({ session }: SessionRunnerProps) {
                   <strong className="font-score text-[var(--ink)]">
                     {answeredCount}/{session.questions.length}
                   </strong>{' '}
-                  câu. Nếu thoát bây giờ, bài làm chưa nộp sẽ không được lưu vào lịch sử.
+                  câu. Bạn có thể lưu nháp để tạm nghỉ và làm tiếp sau, hoặc thoát không lưu.
                 </p>
               </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmExitOpen(false)}
-                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 Tiếp tục làm bài
               </button>
               <button
                 type="button"
-                onClick={exitSession}
-                className="rounded-lg border border-[var(--err-border)] bg-[var(--err-bg)] px-4 py-2 text-[13px] font-semibold text-[var(--err-text)] hover:opacity-90 cursor-pointer"
+                onClick={handleSaveDraftAndExit}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-[13px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" strokeWidth={2} />
+                Lưu nháp &amp; Thoát
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardAndExit}
+                className="rounded-lg border border-[var(--err-border)] bg-[var(--err-bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--err-text)] hover:opacity-90 cursor-pointer"
               >
                 Thoát không lưu
               </button>

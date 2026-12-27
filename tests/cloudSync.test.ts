@@ -15,7 +15,7 @@ import {
   type CloudSyncConfig,
 } from '../src/lib/cloudSync';
 import { mergeUserStates } from '../src/lib/mergeState';
-import type { AttemptRecord, UserState } from '../src/types/toeic';
+import type { AttemptRecord, SrsCard, UserState } from '../src/types/toeic';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -245,6 +245,61 @@ describe('mergeUserStates', () => {
     );
     expect(tied.theme).toBe('dark');
     expect(tied.fontSize).toBe(15);
+  });
+
+  it('unions customSrsCards across devices without duplicates', () => {
+    const cardA: SrsCard = {
+      id: 'custom_1',
+      category: 'collocation',
+      front: 'in compliance with',
+      back: 'in accordance with',
+      vnMeaning: 'tuân thủ theo',
+      exampleEn: 'All shipments must be in compliance with safety regulations.',
+      partFocus: [5, 7],
+    };
+    const cardSharedLocal: SrsCard = {
+      id: 'custom_shared',
+      category: 'paraphrase',
+      front: 'postpone',
+      back: 'push back',
+      vnMeaning: 'hoãn lại',
+      exampleEn: 'We postponed the launch.',
+      partFocus: [3, 7],
+    };
+    const cardSharedRemote: SrsCard = {
+      ...cardSharedLocal,
+      vnMeaning: 'dời lịch sang ngày khác',
+    };
+    const cardB: SrsCard = {
+      id: 'custom_2',
+      category: 'paraphrase',
+      front: 'reimburse',
+      back: 'refund / pay back',
+      vnMeaning: 'hoàn tiền chi phí',
+      exampleEn: 'The company will reimburse travel expenses.',
+      partFocus: [4, 7],
+    };
+
+    const pc = makeState({
+      customSrsCards: [cardA, cardSharedLocal],
+      updatedAt: '2026-12-21T08:00:00.000Z',
+    });
+    const phone = makeState({
+      customSrsCards: [cardSharedRemote, cardB],
+      updatedAt: '2026-12-22T08:00:00.000Z',
+    });
+
+    const merged = mergeUserStates(pc, phone);
+    expect(merged.customSrsCards).toHaveLength(3);
+    expect(merged.customSrsCards?.map((c) => c.id)).toEqual([
+      'custom_1',
+      'custom_shared',
+      'custom_2',
+    ]);
+    // Newer snapshot wins on conflicting custom card metadata
+    expect(merged.customSrsCards?.find((c) => c.id === 'custom_shared')?.vnMeaning).toBe(
+      'dời lịch sang ngày khác',
+    );
   });
 });
 

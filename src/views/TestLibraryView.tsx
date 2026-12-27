@@ -1,9 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
+  ArrowRight,
   Calculator,
   ClipboardList,
   Clock,
   Cloud,
+  Flame,
   FolderPlus,
   HelpCircle,
   Play,
@@ -101,12 +103,32 @@ function getBestAttemptStats(
   return { count: attempts.length, bestScore, bestPct };
 }
 
+function getLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDraftClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) return `${hrs}:${pad(mins)}:${pad(secs)}`;
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
 export function TestLibraryView() {
   const {
     state,
     customPacks,
     syncMode,
     cloudError,
+    savedDraft,
+    resumeSavedDraft,
+    discardSavedDraft,
     setActiveTab,
     setSelectedTestId,
     startSession,
@@ -151,6 +173,41 @@ export function TestLibraryView() {
     () => Object.values(state.mistakes).filter((m) => !m.mastered).length,
     [state.mistakes],
   );
+
+  const studyActivity = useMemo(() => {
+    const today = new Date();
+    const todayKey = getLocalDateKey(today);
+    const activeDays = new Set<string>();
+    let todayQuestions = 0;
+
+    for (const att of state.attempts) {
+      const dt = new Date(att.createdAt);
+      if (Number.isNaN(dt.getTime())) continue;
+      const key = getLocalDateKey(dt);
+      activeDays.add(key);
+      if (key === todayKey) {
+        todayQuestions += att.answers.length;
+      }
+    }
+
+    const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    if (!activeDays.has(todayKey)) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    let streakDays = 0;
+    while (activeDays.has(getLocalDateKey(cursor))) {
+      streakDays += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    return { todayQuestions, streakDays };
+  }, [state.attempts]);
+
+  const draftAnsweredCount = useMemo(() => {
+    if (!savedDraft) return 0;
+    return savedDraft.session.questions.filter((q) => Boolean(savedDraft.answers[q.id])).length;
+  }, [savedDraft]);
 
   const calcListeningScaled = rawToScaledListening(calcListeningRaw);
   const calcReadingScaled = rawToScaledReading(calcReadingRaw);
@@ -255,6 +312,65 @@ export function TestLibraryView() {
 
   return (
     <div className="space-y-6">
+      {/* Per-account In-Progress Exam Auto-Resume Banner */}
+      {savedDraft && (
+        <section
+          role="region"
+          aria-label="Tiếp tục bài đang làm dở"
+          style={{
+            backgroundColor: 'var(--accent-soft)',
+            borderColor: 'var(--accent)',
+          }}
+          className="flex flex-col gap-3.5 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-md bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]">
+                Tiếp tục bài đang làm dở
+              </span>
+              {savedDraft.session.examFormat === 'iig-cbt' && (
+                <span className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-score text-[10.5px] font-semibold text-[var(--muted)]">
+                  IIG CBT
+                </span>
+              )}
+            </div>
+            <h2 className="truncate text-[15.5px] font-bold text-[var(--ink)]">
+              {savedDraft.session.title}
+            </h2>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-score text-[12px] text-[var(--muted)]">
+              <span>
+                Đã làm: <strong className="text-[var(--ink)]">{draftAnsweredCount} / {savedDraft.session.questions.length} câu</strong>
+              </span>
+              <span>•</span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" strokeWidth={2} />
+                {savedDraft.remainingSeconds !== null
+                  ? `Còn ${formatDraftClock(savedDraft.remainingSeconds)}`
+                  : `Đã làm ${formatDraftClock(savedDraft.elapsedSeconds)}`}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={resumeSavedDraft}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+            >
+              Tiếp tục làm bài
+              <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+            <button
+              type="button"
+              onClick={discardSavedDraft}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--muted)] transition-colors hover:text-[var(--err-text)] hover:border-[var(--err-border)] cursor-pointer"
+            >
+              Hủy nháp
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Top Study4 Header Band */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
         <div className="space-y-1.5">
@@ -336,7 +452,7 @@ export function TestLibraryView() {
           <div
             role="tablist"
             aria-label="Nhóm đề thi"
-            className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border)]"
+            className="scrollbar-none flex items-center gap-1 overflow-x-auto border-b border-[var(--border)]"
           >
             {UNDERLINE_TABS.map((tab) => {
               const active = activeUnderlineTab === tab.id;
@@ -607,6 +723,21 @@ export function TestLibraryView() {
               <Play className="h-3.5 w-3.5 fill-current" />
               Học bài hôm nay (Ngày {nextDay.day})
             </button>
+
+            <div className="flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--muted)]">
+              <Flame
+                className="h-3.5 w-3.5 shrink-0"
+                style={{
+                  color: studyActivity.streakDays > 0 ? 'var(--warn-text)' : 'var(--muted)',
+                }}
+                strokeWidth={2}
+              />
+              <span className="truncate">
+                Hôm nay: <strong className="font-score text-[var(--ink)]">{studyActivity.todayQuestions} câu</strong>
+                {' • '}
+                Chuỗi <strong className="font-score text-[var(--ink)]">{studyActivity.streakDays} ngày</strong> liên tiếp
+              </span>
+            </div>
           </section>
 
           {/* Card 2: Study4 TOEIC 990 Score Calculator Widget */}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FileText,
@@ -11,6 +11,10 @@ import {
 } from 'lucide-react';
 import { createAudioQueuePlayer, type AudioQueueController } from '../lib/audioPlayer';
 import type { Accent, AudioTurn } from '../types/toeic';
+
+export interface ListeningPlayerHandle {
+  togglePlayPause: () => void;
+}
 
 export interface ListeningPlayerProps {
   turns: AudioTurn[];
@@ -42,18 +46,22 @@ function getAccentLabel(turns: AudioTurn[], fallbackAccent?: Accent): string {
   return unique.join(' · ');
 }
 
-export function ListeningPlayer({
-  turns,
-  accent,
-  strictExam = false,
-  autoPlay = false,
-  iigStrict = false,
-  showTranscript,
-  highlightQuestionIds,
-  sessionKey,
-  onPlaybackDone,
-  strictCompleted = false,
-}: ListeningPlayerProps) {
+export const ListeningPlayer = forwardRef<ListeningPlayerHandle, ListeningPlayerProps>(
+  function ListeningPlayer(
+    {
+      turns,
+      accent,
+      strictExam = false,
+      autoPlay = false,
+      iigStrict = false,
+      showTranscript,
+      highlightQuestionIds,
+      sessionKey,
+      onPlaybackDone,
+      strictCompleted = false,
+    },
+    ref,
+  ) {
   const effectiveStrict = strictExam || iigStrict;
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -214,6 +222,13 @@ export function ListeningPlayer({
     controller.setRate(rate);
     controller.play(turns, 0);
   };
+
+  useImperativeHandle(ref, () => ({
+    togglePlayPause() {
+      if (iigStrict) return;
+      handlePlayPause();
+    },
+  }));
 
   const handleReplay = () => {
     const controller = controllerRef.current;
@@ -563,4 +578,4 @@ export function ListeningPlayer({
       )}
     </section>
   );
-}
+});

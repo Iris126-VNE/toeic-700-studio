@@ -19,6 +19,8 @@ import type { PassageItem } from '../types/toeic';
 export interface PassageReaderProps {
   passages: PassageItem[];
   highlightEnabled?: boolean;
+  highlighterOn?: boolean;
+  onToggleHighlighter?: () => void;
 }
 
 const DOC_META: Record<
@@ -160,6 +162,8 @@ const SENDER_STYLES = [
 export function PassageReader({
   passages,
   highlightEnabled = true,
+  highlighterOn: controlledHighlighterOn,
+  onToggleHighlighter,
 }: PassageReaderProps) {
   const passageSignature = useMemo(
     () => passages.map((p) => p.id).join('|'),
@@ -168,7 +172,16 @@ export function PassageReader({
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [stacked, setStacked] = useState(false);
-  const [highlighterOn, setHighlighterOn] = useState(false);
+  const [internalHighlighterOn, setInternalHighlighterOn] = useState(false);
+  const highlighterOn =
+    controlledHighlighterOn !== undefined ? controlledHighlighterOn : internalHighlighterOn;
+  const toggleHighlighter = () => {
+    if (onToggleHighlighter) {
+      onToggleHighlighter();
+    } else {
+      setInternalHighlighterOn((v) => !v);
+    }
+  };
   const [highlighted, setHighlighted] = useState<Set<string>>(() => new Set());
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
@@ -508,7 +521,7 @@ export function PassageReader({
             <>
               <button
                 type="button"
-                onClick={() => setHighlighterOn((v) => !v)}
+                onClick={toggleHighlighter}
                 aria-pressed={highlighterOn}
                 className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-semibold transition-colors cursor-pointer ${
                   highlighterOn

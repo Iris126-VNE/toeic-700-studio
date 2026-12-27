@@ -19,6 +19,11 @@ import {
   type CloudSyncConfig,
 } from '../lib/cloudSync';
 import {
+  clearExamDraft,
+  loadExamDraft,
+  type ExamDraft,
+} from '../lib/examDraft';
+import {
   clearRuntimeFirebaseConfig,
   getActiveFirebaseConfig,
   hasMeaningfulProgress,
@@ -50,11 +55,20 @@ import type {
   BuiltSession,
   CustomPack,
   MistakeEntry,
+  SrsCard,
   SrsRating,
   UserState,
 } from '../types/toeic';
 
 export type NavTab = 'library' | 'roadmap' | 'flashcards' | 'analytics' | 'settings';
+
+export type ToastTone = 'ok' | 'info' | 'warn';
+
+export type ToastState = {
+  id: number;
+  message: string;
+  tone: ToastTone;
+};
 
 export type LanInfo = {
   port: number;
@@ -82,12 +96,22 @@ export interface AppContextValue {
   saveStatus: 'saved' | 'saving' | 'error';
   lanInfo: LanInfo | null;
   activeSession: BuiltSession | null;
+  activeDraft: ExamDraft | null;
+  savedDraft: ExamDraft | null;
+  toast: ToastState | null;
+  showToast: (message: string, tone?: ToastTone) => void;
+  dismissToast: () => void;
   startSession: (session: BuiltSession) => void;
+  resumeSavedDraft: () => void;
+  discardSavedDraft: () => void;
+  refreshSavedDraft: () => void;
   exitSession: () => void;
   recordAttempt: (attempt: AttemptRecord, roadmapDay?: number) => void;
   toggleTheme: () => void;
   setFontSize: (size: 15 | 17 | 19) => void;
   recordSrsReview: (cardId: string, rating: SrsRating) => void;
+  addCustomSrsCard: (card: Omit<SrsCard, 'id'>) => SrsCard;
+  deleteCustomSrsCard: (cardId: string) => void;
   refreshPacks: () => Promise<void>;
   replaceState: (next: UserState) => void;
   resetProgress: () => void;
@@ -128,8 +152,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [lanInfo, setLanInfo] = useState<LanInfo | null>(null);
   const [activeSession, setActiveSession] = useState<BuiltSession | null>(null);
+  const [activeDraft, setActiveDraft] = useState<ExamDraft | null>(null);
+  const [savedDraft, setSavedDraft] = useState<ExamDraft | null>(() => loadExamDraft(null));
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   const mountedRef = useRef(true);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastSeqRef = useRef(0);
   const hydratedRef = useRef(false);
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,13 +237,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const clearToastTimer = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    clearToastTimer();
+    if (mountedRef.current) {
+      setToast(null);
+    }
+  }, [clearToastTimer]);
+
+  const showToast = useCallback(
+    (message: string, tone: ToastTone = 'ok') => {
+      clearToastTimer();
+      const nextId = ++toastSeqRef.current;
+      if (mountedRef.current) {
+        setToast({ id: nextId, message, tone });
+      }
+      toastTimerRef.current = setTimeout(() => {
+        toastTimerRef.current = null;
+        if (mountedRef.current) {
+          setToast((prev) => (prev?.id === nextId ? null : prev));
+        }
+      }, 2600);
+    },
+    [clearToastTimer],
+  );
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       clearPendingSaveTimer();
+      clearToastTimer();
     };
-  }, [clearPendingSaveTimer]);
+  }, [clearPendingSaveTimer, clearToastTimer]);
 
   // Hydrate custom packs and LAN info independently on startup.
   useEffect(() => {
@@ -244,6 +305,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveSeqRef.current += 1;
       activeSessionRef.current = null;
       setActiveSession(null);
+      setActiveDraft(null);
+      setSavedDraft(loadExamDraft(targetUser?.uid ?? null));
 
       const immediateLocal = readLocalUserState(targetUser?.uid ?? null);
       latestStateRef.current = immediateLocal;
@@ -560,7 +623,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [clearPendingSaveTimer, persistState],
   );
 
+  const refreshSavedDraft = useCallback(() => {
+    if (mountedRef.current) {
+      setSavedDraft(loadExamDraft(authUserRef.current?.uid ?? null));
+    }
+  }, []);
+
   const startSession = useCallback((session: BuiltSession) => {
+    setActiveDraft(null);
     activeSessionRef.current = session;
     setActiveSession(session);
     if (typeof window !== 'undefined') {
@@ -568,9 +638,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const resumeSavedDraft = useCallback(() => {
+    const draft = loadExamDraft(authUserRef.current?.uid ?? null);
+    if (!draft) {
+      setSavedDraft(null);
+      showToast('Không còn bản nháp hợp lệ để tiếp tục.', 'warn');
+      return;
+    }
+    setActiveDraft(draft);
+    activeSessionRef.current = draft.session;
+    setActiveSession(draft.session);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [showToast]);
+
+  const discardSavedDraft = useCallback(() => {
+    clearExamDraft(authUserRef.current?.uid ?? null);
+    setSavedDraft(null);
+    showToast('Đã hủy bản nháp bài thi.', 'info');
+  }, [showToast]);
+
   const exitSession = useCallback(() => {
     activeSessionRef.current = null;
     setActiveSession(null);
+    setActiveDraft(null);
+    setSavedDraft(loadExamDraft(authUserRef.current?.uid ?? null));
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
@@ -661,6 +754,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
         updatedAt: nowIso,
       }));
+    },
+    [mutateState],
+  );
+
+  const addCustomSrsCard = useCallback(
+    (cardInput: Omit<SrsCard, 'id'>): SrsCard => {
+      const newCard: SrsCard = {
+        ...cardInput,
+        id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        front: cardInput.front.trim(),
+        back: cardInput.back.trim(),
+        vnMeaning: cardInput.vnMeaning.trim(),
+        exampleEn: cardInput.exampleEn.trim(),
+        partFocus: cardInput.partFocus.length > 0 ? cardInput.partFocus : [5, 7],
+      };
+      const nowIso = new Date().toISOString();
+      mutateState((prev) => ({
+        ...prev,
+        customSrsCards: [newCard, ...(prev.customSrsCards ?? [])],
+        updatedAt: nowIso,
+      }));
+      return newCard;
+    },
+    [mutateState],
+  );
+
+  const deleteCustomSrsCard = useCallback(
+    (cardId: string) => {
+      const nowIso = new Date().toISOString();
+      mutateState((prev) => {
+        const nextCards = (prev.customSrsCards ?? []).filter((c) => c.id !== cardId);
+        const nextSrs = { ...prev.srs };
+        delete nextSrs[cardId];
+        return {
+          ...prev,
+          customSrsCards: nextCards.length > 0 ? nextCards : undefined,
+          srs: nextSrs,
+          updatedAt: nowIso,
+        };
+      });
     },
     [mutateState],
   );
@@ -1018,12 +1151,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveStatus,
       lanInfo,
       activeSession,
+      activeDraft,
+      savedDraft,
+      toast,
+      showToast,
+      dismissToast,
       startSession,
+      resumeSavedDraft,
+      discardSavedDraft,
+      refreshSavedDraft,
       exitSession,
       recordAttempt,
       toggleTheme,
       setFontSize,
       recordSrsReview,
+      addCustomSrsCard,
+      deleteCustomSrsCard,
       refreshPacks,
       replaceState,
       resetProgress,
@@ -1056,12 +1199,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveStatus,
       lanInfo,
       activeSession,
+      activeDraft,
+      savedDraft,
+      toast,
+      showToast,
+      dismissToast,
       startSession,
+      resumeSavedDraft,
+      discardSavedDraft,
+      refreshSavedDraft,
       exitSession,
       recordAttempt,
       toggleTheme,
       setFontSize,
       recordSrsReview,
+      addCustomSrsCard,
+      deleteCustomSrsCard,
       refreshPacks,
       replaceState,
       resetProgress,

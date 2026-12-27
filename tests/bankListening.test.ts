@@ -159,7 +159,7 @@ describe('Built-in ETS 2024-2026 Listening Bank (Parts 1-4)', () => {
   it('validates Part 1 imageUrl, sceneDescription, and single audioTurn', () => {
     const expectedImages = Array.from(
       { length: 12 },
-      (_, i) => `/images/part1/p1_${String(i + 1).padStart(2, '0')}.png`,
+      (_, i) => `/images/part1/p1_${String(i + 1).padStart(2, '0')}.jpg`,
     );
     expect(PART1_QUESTIONS.map((q) => q.imageUrl)).toEqual(expectedImages);
 

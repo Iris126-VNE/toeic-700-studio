@@ -1,14 +1,49 @@
+import { Suspense, lazy } from 'react';
 import { AppShell } from './components/AppShell';
-import { SessionRunner } from './components/SessionRunner';
 import { AppProvider, useApp } from './context/AppContext';
-import { ReviewHubView } from './views/ReviewHubView';
-import { SettingsPacksView } from './views/SettingsPacksView';
-import { TestDetailView } from './views/TestDetailView';
 import { TestLibraryView } from './views/TestLibraryView';
-import { TodayView } from './views/TodayView';
+
+const SessionRunner = lazy(() =>
+  import('./components/SessionRunner').then((m) => ({ default: m.SessionRunner })),
+);
+const TestDetailView = lazy(() =>
+  import('./views/TestDetailView').then((m) => ({ default: m.TestDetailView })),
+);
+const TodayView = lazy(() =>
+  import('./views/TodayView').then((m) => ({ default: m.TodayView })),
+);
+const ReviewHubView = lazy(() =>
+  import('./views/ReviewHubView').then((m) => ({ default: m.ReviewHubView })),
+);
+const SettingsPacksView = lazy(() =>
+  import('./views/SettingsPacksView').then((m) => ({ default: m.SettingsPacksView })),
+);
+
+function ViewSkeleton({ fullScreen = false }: { fullScreen?: boolean }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`space-y-4 ${
+        fullScreen ? 'mx-auto flex min-h-screen max-w-[1040px] flex-col justify-center px-6 py-10' : 'py-2'
+      }`}
+    >
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-4 animate-pulse">
+        <div className="h-6 w-48 rounded-md bg-[var(--surface-subtle)]" />
+        <div className="h-4 w-72 max-w-full rounded-md bg-[var(--surface-subtle)]" />
+        <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3">
+          <div className="h-24 rounded-xl bg-[var(--surface-subtle)]" />
+          <div className="h-24 rounded-xl bg-[var(--surface-subtle)]" />
+          <div className="h-24 rounded-xl bg-[var(--surface-subtle)]" />
+        </div>
+      </div>
+      <span className="sr-only">Đang tải màn hình...</span>
+    </div>
+  );
+}
 
 function AppContent() {
-  const { loading, activeTab, selectedTestId, activeSession } = useApp();
+  const { loading, activeTab, selectedTestId, activeSession, activeDraft } = useApp();
 
   if (loading) {
     return (
@@ -26,17 +61,45 @@ function AppContent() {
   return (
     <AppShell>
       {activeSession !== null ? (
-        <SessionRunner key={activeSession.id} session={activeSession} />
+        <Suspense fallback={<ViewSkeleton fullScreen />}>
+          <SessionRunner
+            key={
+              activeDraft && activeDraft.session.id === activeSession.id
+                ? `${activeSession.id}-resume-${activeDraft.savedAt}`
+                : activeSession.id
+            }
+            session={activeSession}
+            initialDraft={
+              activeDraft && activeDraft.session.id === activeSession.id
+                ? activeDraft
+                : undefined
+            }
+          />
+        </Suspense>
       ) : activeTab === 'library' ? (
-        selectedTestId ? <TestDetailView key={selectedTestId} /> : <TestLibraryView />
+        selectedTestId ? (
+          <Suspense fallback={<ViewSkeleton />}>
+            <TestDetailView key={selectedTestId} />
+          </Suspense>
+        ) : (
+          <TestLibraryView />
+        )
       ) : activeTab === 'roadmap' ? (
-        <TodayView />
+        <Suspense fallback={<ViewSkeleton />}>
+          <TodayView />
+        </Suspense>
       ) : activeTab === 'flashcards' ? (
-        <ReviewHubView key="study" initialSubtab="srs" mode="study" />
+        <Suspense fallback={<ViewSkeleton />}>
+          <ReviewHubView key="study" initialSubtab="srs" mode="study" />
+        </Suspense>
       ) : activeTab === 'analytics' ? (
-        <ReviewHubView key="analytics" initialSubtab="analytics" mode="analytics" />
+        <Suspense fallback={<ViewSkeleton />}>
+          <ReviewHubView key="analytics" initialSubtab="analytics" mode="analytics" />
+        </Suspense>
       ) : (
-        <SettingsPacksView />
+        <Suspense fallback={<ViewSkeleton />}>
+          <SettingsPacksView />
+        </Suspense>
       )}
     </AppShell>
   );
