@@ -12,7 +12,7 @@ export function createDefaultUserState(): UserState {
   return {
     version: 1,
     theme: 'light',
-    fontSize: 15,
+    fontSize: 17,
     targetScore: 700,
     baselineScore: 550,
     completedRoadmapDays: [],

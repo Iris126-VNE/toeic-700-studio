@@ -1,0 +1,950 @@
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileJson,
+  FolderPlus,
+  Layers,
+  Moon,
+  RotateCcw,
+  Smartphone,
+  Sun,
+  Trash2,
+  Upload,
+  XCircle,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { createCustomPackTemplate, validateCustomPack } from '../lib/packValidator';
+import { deleteCustomPack, saveCustomPack } from '../lib/storage';
+import type { CustomPack, UserState } from '../types/toeic';
+
+const FONT_SIZES: readonly (15 | 17 | 19)[] = [15, 17, 19];
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function downloadJsonFile(filename: string, data: unknown): void {
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+export function validateBackupState(raw: unknown): {
+  valid: boolean;
+  state?: UserState;
+  error?: string;
+} {
+  if (!isPlainObject(raw)) {
+    return { valid: false, error: 'File sao lưu không phải là đối tượng JSON hợp lệ.' };
+  }
+  if (raw.version !== 1) {
+    return {
+      valid: false,
+      error: `Phiên bản sao lưu không được hỗ trợ (cần version = 1, nhận được ${String(raw.version)}).`,
+    };
+  }
+  if (raw.theme !== 'light' && raw.theme !== 'dark') {
+    return { valid: false, error: 'Trường "theme" phải là "light" hoặc "dark".' };
+  }
+  if (raw.fontSize !== 15 && raw.fontSize !== 17 && raw.fontSize !== 19) {
+    return { valid: false, error: 'Trường "fontSize" phải là 15, 17 hoặc 19.' };
+  }
+  if (
+    !Array.isArray(raw.completedRoadmapDays) ||
+    !raw.completedRoadmapDays.every((d) => typeof d === 'number' && Number.isFinite(d) && d >= 1 && d <= 56)
+  ) {
+    return {
+      valid: false,
+      error: 'Trường "completedRoadmapDays" không hợp lệ (cần mảng số từ 1 đến 56).',
+    };
+  }
+  if (!Array.isArray(raw.attempts)) {
+    return { valid: false, error: 'Trường "attempts" phải là một mảng.' };
+  }
+  for (const att of raw.attempts) {
+    if (
+      !isPlainObject(att) ||
+      typeof att.id !== 'string' ||
+      typeof att.createdAt !== 'string' ||
+      typeof att.mode !== 'string' ||
+      typeof att.title !== 'string' ||
+      (att.source !== 'builtin' && att.source !== 'custom') ||
+      !Array.isArray(att.answers)
+    ) {
+      return {
+        valid: false,
+        error: 'Có bản ghi trong "attempts" thiếu trường bắt buộc (id, createdAt, mode, title, source, answers).',
+      };
+    }
+  }
+  if (!isPlainObject(raw.mistakes)) {
+    return { valid: false, error: 'Trường "mistakes" phải là một object hợp lệ.' };
+  }
+  for (const [key, entry] of Object.entries(raw.mistakes)) {
+    if (
+      !isPlainObject(entry) ||
+      typeof entry.questionId !== 'string' ||
+      typeof entry.part !== 'number' ||
+      !Number.isInteger(entry.part) ||
+      entry.part < 1 ||
+      entry.part > 7 ||
+      typeof entry.wrongCount !== 'number' ||
+      typeof entry.mastered !== 'boolean'
+    ) {
+      return {
+        valid: false,
+        error: `Mục lỗi sai "${key}" không đúng cấu trúc dữ liệu.`,
+      };
+    }
+  }
+  if (!isPlainObject(raw.srs)) {
+    return { valid: false, error: 'Trường "srs" phải là một object hợp lệ.' };
+  }
+  for (const [key, entry] of Object.entries(raw.srs)) {
+    if (
+      !isPlainObject(entry) ||
+      typeof entry.cardId !== 'string' ||
+      typeof entry.repetitions !== 'number' ||
+      typeof entry.intervalDays !== 'number' ||
+      typeof entry.easeFactor !== 'number' ||
+      typeof entry.dueDate !== 'string'
+    ) {
+      return {
+        valid: false,
+        error: `Trạng thái thẻ SRS "${key}" không đúng cấu trúc dữ liệu.`,
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    state: {
+      version: 1,
+      theme: raw.theme,
+      fontSize: raw.fontSize,
+      targetScore: 700,
+      baselineScore: 550,
+      completedRoadmapDays: Array.from(new Set(raw.completedRoadmapDays as number[])).sort(
+        (a, b) => a - b,
+      ),
+      attempts: raw.attempts as UserState['attempts'],
+      mistakes: raw.mistakes as UserState['mistakes'],
+      srs: raw.srs as UserState['srs'],
+      updatedAt:
+        typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+          ? raw.updatedAt
+          : new Date().toISOString(),
+    },
+  };
+}
+
+export function SettingsPacksView() {
+  const {
+    state,
+    customPacks,
+    syncMode,
+    lanInfo,
+    refreshPacks,
+    setActiveTab,
+    toggleTheme,
+    setFontSize,
+    replaceState,
+    resetProgress,
+  } = useApp();
+
+  // --- Section 1: Custom pack importer ---
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [jsonFileName, setJsonFileName] = useState<string>('');
+  const [parsedJson, setParsedJson] = useState<unknown>(null);
+  const [jsonParseError, setJsonParseError] = useState<string | null>(null);
+  const [mediaFiles, setMediaFiles] = useState<File[]>([]);
+  const [savingPack, setSavingPack] = useState(false);
+  const [packBanner, setPackBanner] = useState<{
+    tone: 'ok' | 'err';
+    message: string;
+    savedPackName?: string;
+  } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // --- Section 2: LAN URL copy feedback ---
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  // --- Section 3: Backup & Reset ---
+  const [backupFeedback, setBackupFeedback] = useState<{
+    tone: 'ok' | 'err';
+    message: string;
+  } | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const validation = useMemo(() => {
+    if (parsedJson === null || jsonParseError) return null;
+    return validateCustomPack(
+      parsedJson,
+      mediaFiles.map((f) => f.name),
+    );
+  }, [parsedJson, jsonParseError, mediaFiles]);
+
+  const handleDownloadTemplate = () => {
+    downloadJsonFile('toeic-custom-pack-template.json', createCustomPackTemplate());
+  };
+
+  const handleJsonChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setPackBanner(null);
+    if (!file) {
+      setJsonFileName('');
+      setParsedJson(null);
+      setJsonParseError(null);
+      return;
+    }
+    setJsonFileName(file.name);
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      setParsedJson(parsed);
+      setJsonParseError(null);
+    } catch {
+      setParsedJson(null);
+      setJsonParseError('Không thể đọc file JSON: cú pháp không hợp lệ. Vui lòng kiểm tra dấu phẩy hoặc ngoặc kép.');
+    }
+  };
+
+  const handleMediaChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files ? Array.from(event.target.files) : [];
+    setMediaFiles(files);
+    setPackBanner(null);
+  };
+
+  const handleSavePack = async () => {
+    if (!validation?.valid || !validation.pack) return;
+    setSavingPack(true);
+    setPackBanner(null);
+    try {
+      const result = await saveCustomPack(validation.pack, mediaFiles);
+      await refreshPacks();
+      setPackBanner({
+        tone: 'ok',
+        savedPackName: result.pack.name,
+        message:
+          result.syncMode === 'lan'
+            ? `Đã lưu bộ đề "${result.pack.name}" (${result.pack.questions.length} câu) lên máy chủ LAN và đồng bộ thiết bị.`
+            : `Đã lưu bộ đề "${result.pack.name}" (${result.pack.questions.length} câu) vào bộ nhớ trình duyệt cục bộ.`,
+      });
+      setJsonFileName('');
+      setParsedJson(null);
+      setJsonParseError(null);
+      setMediaFiles([]);
+      if (jsonInputRef.current) jsonInputRef.current.value = '';
+      if (mediaInputRef.current) mediaInputRef.current.value = '';
+    } catch {
+      setPackBanner({
+        tone: 'err',
+        message: 'Lưu bộ đề thất bại. Vui lòng kiểm tra lại file và thử lại.',
+      });
+    } finally {
+      setSavingPack(false);
+    }
+  };
+
+  const handleConfirmDeletePack = async (pack: CustomPack) => {
+    setDeletingId(pack.id);
+    setPackBanner(null);
+    try {
+      await deleteCustomPack(pack.id);
+      await refreshPacks();
+      setConfirmDeleteId(null);
+      setPackBanner({
+        tone: 'ok',
+        message: `Đã xóa bộ đề "${pack.name}".`,
+      });
+    } catch {
+      setPackBanner({
+        tone: 'err',
+        message: `Không thể xóa bộ đề "${pack.name}".`,
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleCopyLanUrl = async (url: string) => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement('textarea');
+        input.value = url;
+        input.setAttribute('readonly', '');
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setCopiedUrl(url);
+      setTimeout(() => {
+        setCopiedUrl((prev) => (prev === url ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard blocked in non-HTTPS contexts; user can still select text manually.
+    }
+  };
+
+  const handleExportBackup = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    downloadJsonFile(`toeic-700-backup-${today}.json`, state);
+    setBackupFeedback({
+      tone: 'ok',
+      message: `Đã xuất file sao lưu tiến độ toeic-700-backup-${today}.json.`,
+    });
+  };
+
+  const handleImportBackup = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setBackupFeedback(null);
+
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const checked = validateBackupState(parsed);
+      if (!checked.valid || !checked.state) {
+        setBackupFeedback({
+          tone: 'err',
+          message: checked.error ?? 'File sao lưu không hợp lệ.',
+        });
+        return;
+      }
+      replaceState(checked.state);
+      setConfirmReset(false);
+      setBackupFeedback({
+        tone: 'ok',
+        message: `Đã khôi phục tiến độ thành công (${checked.state.attempts.length} lượt làm bài, ${checked.state.completedRoadmapDays.length} ngày lộ trình, ${Object.keys(checked.state.srs).length} thẻ SRS).`,
+      });
+    } catch {
+      setBackupFeedback({
+        tone: 'err',
+        message: 'Không thể đọc file sao lưu: vui lòng chọn đúng file JSON hợp lệ.',
+      });
+    } finally {
+      if (backupInputRef.current) backupInputRef.current.value = '';
+    }
+  };
+
+  const handleSetTheme = (target: 'light' | 'dark') => {
+    if (state.theme !== target) {
+      toggleTheme();
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="space-y-1">
+        <h1 className="text-[22px] font-bold tracking-tight text-[var(--ink)]">
+          Cài đặt &amp; Nạp đề
+        </h1>
+        <p className="text-[13.5px] text-[var(--muted)]">
+          Nạp thêm bộ đề TOEIC ngoài kèm MP3/ảnh, kết nối đồng bộ điện thoại qua Wi-Fi LAN và sao lưu tiến độ học.
+        </p>
+      </div>
+
+      {/* ================================================================= */}
+      {/* SECTION 1: CUSTOM PACK IMPORTER                                   */}
+      {/* ================================================================= */}
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <FolderPlus className="h-5 w-5" strokeWidth={1.9} />
+            </div>
+            <div>
+              <h2 className="text-[16px] font-bold text-[var(--ink)]">
+                Nạp bộ đề ngoài (JSON + MP3 + PNG/JPG/WebP)
+              </h2>
+              <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                Bộ đề tự nạp được lưu tách biệt hoàn toàn với 200 câu Full Mock gốc để bảo toàn độ chính xác của điểm thi thử.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadTemplate}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+          >
+            <Download className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+            Tải file JSON mẫu
+          </button>
+        </div>
+
+        {/* File Pickers */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <label className="flex cursor-pointer flex-col gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]">
+            <div className="flex items-center gap-2 text-[13px] font-bold text-[var(--ink)]">
+              <FileJson className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+              1. Chọn file JSON bộ đề (.json)
+            </div>
+            <span className="text-[12px] text-[var(--muted)]">
+              {jsonFileName ? `Đã chọn: ${jsonFileName}` : 'Bắt buộc — 1 file JSON đúng mẫu'}
+            </span>
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                void handleJsonChange(e);
+              }}
+              className="text-[12px] text-[var(--muted)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--accent-soft)] file:px-3 file:py-1.5 file:text-[12px] file:font-semibold file:text-[var(--accent)] hover:file:opacity-90"
+            />
+          </label>
+
+          <label className="flex cursor-pointer flex-col gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]">
+            <div className="flex items-center gap-2 text-[13px] font-bold text-[var(--ink)]">
+              <Upload className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+              2. Đính kèm MP3 / ảnh minh họa (tùy chọn)
+            </div>
+            <span className="text-[12px] text-[var(--muted)]">
+              {mediaFiles.length > 0
+                ? `Đã chọn ${mediaFiles.length} tệp media`
+                : 'Chọn nhiều tệp .mp3, .wav, .png, .jpg, .jpeg, .webp'}
+            </span>
+            <input
+              ref={mediaInputRef}
+              type="file"
+              multiple
+              accept=".mp3,.wav,.png,.jpg,.jpeg,.webp"
+              onChange={handleMediaChange}
+              className="text-[12px] text-[var(--muted)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--accent-soft)] file:px-3 file:py-1.5 file:text-[12px] file:font-semibold file:text-[var(--accent)] hover:file:opacity-90"
+            />
+          </label>
+        </div>
+
+        {/* JSON Parse Error */}
+        {jsonParseError && (
+          <div
+            className="flex items-start gap-2.5 rounded-xl border p-4 text-[13px]"
+            style={{
+              backgroundColor: 'var(--err-bg)',
+              borderColor: 'var(--err-border)',
+              color: 'var(--err-text)',
+            }}
+          >
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+            <span>{jsonParseError}</span>
+          </div>
+        )}
+
+        {/* Validation Preview Box */}
+        {validation && (
+          <div
+            className="rounded-xl border p-4 space-y-3"
+            style={
+              validation.valid
+                ? {
+                    backgroundColor: 'var(--ok-bg)',
+                    borderColor: 'var(--ok-border)',
+                  }
+                : {
+                    backgroundColor: 'var(--err-bg)',
+                    borderColor: 'var(--err-border)',
+                  }
+            }
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                {validation.valid ? (
+                  <CheckCircle2
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    style={{ color: 'var(--ok-text)' }}
+                    strokeWidth={2.1}
+                  />
+                ) : (
+                  <XCircle
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    style={{ color: 'var(--err-text)' }}
+                    strokeWidth={2.1}
+                  />
+                )}
+                <div>
+                  <div
+                    className="text-[13.5px] font-bold"
+                    style={{ color: validation.valid ? 'var(--ok-text)' : 'var(--err-text)' }}
+                  >
+                    {validation.valid && validation.pack
+                      ? `Hợp lệ: ${validation.pack.name}`
+                      : `Phát hiện ${validation.errors.length} lỗi cấu trúc JSON`}
+                  </div>
+                  {validation.valid && validation.pack && (
+                    <p className="mt-0.5 font-score text-[12px]" style={{ color: 'var(--ok-text)' }}>
+                      {validation.pack.questions.length} câu hỏi · {validation.pack.groups.length} nhóm đoạn văn/hội thoại · {validation.pack.mediaFiles?.length ?? 0} media tham chiếu · {mediaFiles.length} media đã chọn
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {validation.errors.length > 0 && (
+              <ul
+                className="list-disc space-y-1 pl-5 text-[12.5px]"
+                style={{ color: 'var(--err-text)' }}
+              >
+                {validation.errors.map((err, idx) => (
+                  <li key={idx}>{err}</li>
+                ))}
+              </ul>
+            )}
+
+            {validation.warnings.length > 0 && (
+              <div
+                className="rounded-lg border p-3 space-y-1.5"
+                style={{
+                  backgroundColor: 'var(--warn-bg)',
+                  borderColor: 'var(--warn-border)',
+                  color: 'var(--warn-text)',
+                }}
+              >
+                <div className="flex items-center gap-1.5 text-[12px] font-bold">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                  Cảnh báo thiếu tệp media ({validation.warnings.length})
+                </div>
+                <ul className="list-disc space-y-0.5 pl-5 text-[12px]">
+                  {validation.warnings.slice(0, 8).map((warn, idx) => (
+                    <li key={idx}>{warn}</li>
+                  ))}
+                  {validation.warnings.length > 8 && (
+                    <li>… và {validation.warnings.length - 8} cảnh báo tương tự khác.</li>
+                  )}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Save button */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={!validation?.valid || savingPack}
+            onClick={() => {
+              void handleSavePack();
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-[13.5px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+          >
+            <Upload className="h-4 w-4" strokeWidth={2} />
+            {savingPack ? 'Đang lưu bộ đề...' : 'Lưu bộ đề vào kho'}
+          </button>
+        </div>
+
+        {/* Save/Delete Banner */}
+        {packBanner && (
+          <div
+            className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"
+            style={
+              packBanner.tone === 'ok'
+                ? {
+                    backgroundColor: 'var(--ok-bg)',
+                    borderColor: 'var(--ok-border)',
+                    color: 'var(--ok-text)',
+                  }
+                : {
+                    backgroundColor: 'var(--err-bg)',
+                    borderColor: 'var(--err-border)',
+                    color: 'var(--err-text)',
+                  }
+            }
+          >
+            <span className="text-[13px] font-medium">{packBanner.message}</span>
+            {packBanner.savedPackName && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('exams')}
+                className="shrink-0 rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer"
+                style={{
+                  borderColor: 'var(--ok-border)',
+                  backgroundColor: 'var(--surface)',
+                  color: 'var(--ink)',
+                }}
+              >
+                Mở trong Phòng thi thử
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Installed custom packs list */}
+        <div className="border-t border-[var(--border)] pt-5 space-y-3">
+          <h3 className="text-[14px] font-bold text-[var(--ink)]">
+            Bộ đề tự nạp hiện có ({customPacks.length})
+          </h3>
+
+          {customPacks.length === 0 ? (
+            <p className="rounded-lg bg-[var(--bg)] px-4 py-5 text-center text-[13px] text-[var(--muted)]">
+              Chưa có bộ đề tự nạp nào trong kho.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+              {customPacks.map((pack) => {
+                const confirming = confirmDeleteId === pack.id;
+                const isDeleting = deletingId === pack.id;
+                return (
+                  <li
+                    key={pack.id}
+                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Layers className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.9} />
+                        <span className="truncate text-[14px] font-bold text-[var(--ink)]">
+                          {pack.name}
+                        </span>
+                      </div>
+                      {pack.description && (
+                        <p className="text-[12.5px] text-[var(--muted)]">{pack.description}</p>
+                      )}
+                      <div className="font-score text-[11.5px] text-[var(--muted)]">
+                        {pack.questions.length} câu hỏi · {pack.mediaFiles?.length ?? 0} tệp media
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {confirming ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => {
+                              void handleConfirmDeletePack(pack);
+                            }}
+                            style={{
+                              backgroundColor: 'var(--err-bg)',
+                              borderColor: 'var(--err-border)',
+                              color: 'var(--err-text)',
+                            }}
+                            className="rounded-lg border px-3 py-1.5 text-[12px] font-bold disabled:opacity-50 cursor-pointer"
+                          >
+                            {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-semibold text-[var(--ink)] cursor-pointer"
+                          >
+                            Hủy
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(pack.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-semibold text-[var(--muted)] transition-colors hover:border-[var(--err-border)] hover:text-[var(--err-text)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} />
+                          Xóa
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* SECTION 2: MOBILE & LAN SYNC                                      */}
+      {/* ================================================================= */}
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <Smartphone className="h-5 w-5" strokeWidth={1.9} />
+            </div>
+            <div>
+              <h2 className="text-[16px] font-bold text-[var(--ink)]">
+                Học trên điện thoại &amp; Đồng bộ LAN
+              </h2>
+              <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                Mở đúng địa chỉ dưới đây trên điện thoại cùng mạng Wi-Fi để tự đồng bộ tiến độ, sổ lỗi và thẻ SRS.
+              </p>
+            </div>
+          </div>
+
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold"
+            style={
+              syncMode === 'lan'
+                ? { backgroundColor: 'var(--ok-bg)', color: 'var(--ok-text)' }
+                : { backgroundColor: 'var(--surface-subtle)', color: 'var(--muted)' }
+            }
+          >
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full"
+              style={{
+                backgroundColor: syncMode === 'lan' ? 'var(--ok-text)' : 'var(--muted)',
+              }}
+            />
+            {syncMode === 'lan'
+              ? 'Đang đồng bộ LAN qua server.mjs'
+              : 'Chế độ cục bộ localStorage'}
+          </span>
+        </div>
+
+        {lanInfo && lanInfo.lanUrls.length > 0 ? (
+          <div className="space-y-2.5">
+            {lanInfo.lanUrls.map((url) => {
+              const copied = copiedUrl === url;
+              return (
+                <div
+                  key={url}
+                  className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <code className="break-all font-score text-[13.5px] font-semibold text-[var(--ink)]">
+                    {url}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCopyLanUrl(url);
+                    }}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" style={{ color: 'var(--ok-text)' }} strokeWidth={2.2} />
+                        Đã sao chép
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+                        Sao chép địa chỉ
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+            <p className="font-score text-[11.5px] text-[var(--muted)]">
+              Thư mục lưu dữ liệu trên PC: {lanInfo.dataDir}
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-4 text-[13px] leading-relaxed text-[var(--muted)]">
+            Hiện ứng dụng chưa kết nối được với máy chủ đồng bộ LAN. Trên máy tính, hãy chạy lệnh{' '}
+            <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-score text-[12px] text-[var(--ink)]">
+              npm start
+            </code>{' '}
+            (hoặc mở <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-score text-[12px] text-[var(--ink)]">start-toeic.bat</code>) để bật địa chỉ Wi-Fi cho điện thoại.
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* SECTION 3: APPEARANCE, BACKUP & RESET                             */}
+      {/* ================================================================= */}
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-6">
+        <h2 className="text-[16px] font-bold text-[var(--ink)]">
+          Giao diện &amp; Sao lưu tiến độ
+        </h2>
+
+        {/* Theme & Font size */}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="space-y-2">
+            <div className="text-[13px] font-semibold text-[var(--ink)]">Chủ đề giao diện</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={state.theme === 'light'}
+                onClick={() => handleSetTheme('light')}
+                className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[13px] font-semibold transition-colors cursor-pointer ${
+                  state.theme === 'light'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <Sun className="h-4 w-4" strokeWidth={2} />
+                Sáng (Nordic Clean B)
+              </button>
+              <button
+                type="button"
+                aria-pressed={state.theme === 'dark'}
+                onClick={() => handleSetTheme('dark')}
+                className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[13px] font-semibold transition-colors cursor-pointer ${
+                  state.theme === 'dark'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <Moon className="h-4 w-4" strokeWidth={2} />
+                Tối (Slate C)
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[13px] font-semibold text-[var(--ink)]">
+              Cỡ chữ học tập mặc định
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {FONT_SIZES.map((size) => {
+                const active = state.fontSize === size;
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFontSize(size)}
+                    className={`rounded-lg border px-3 py-2.5 font-score text-[13px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {size}px
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Backup Export / Restore */}
+        <div className="border-t border-[var(--border)] pt-5 space-y-3">
+          <div className="text-[13px] font-semibold text-[var(--ink)]">
+            Sao lưu &amp; Khôi phục dữ liệu học
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <Download className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+              Xuất file sao lưu tiến độ (.json)
+            </button>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)]">
+              <Upload className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+              Khôi phục từ file sao lưu (.json)
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  void handleImportBackup(e);
+                }}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
+          {backupFeedback && (
+            <div
+              className="rounded-lg border px-4 py-2.5 text-[13px]"
+              style={
+                backupFeedback.tone === 'ok'
+                  ? {
+                      backgroundColor: 'var(--ok-bg)',
+                      borderColor: 'var(--ok-border)',
+                      color: 'var(--ok-text)',
+                    }
+                  : {
+                      backgroundColor: 'var(--err-bg)',
+                      borderColor: 'var(--err-border)',
+                      color: 'var(--err-text)',
+                    }
+              }
+            >
+              {backupFeedback.message}
+            </div>
+          )}
+        </div>
+
+        {/* Danger Zone: 2-step Reset */}
+        <div className="border-t border-[var(--border)] pt-5 space-y-3">
+          <div className="text-[13px] font-semibold text-[var(--ink)]">Đặt lại dữ liệu</div>
+
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              style={{
+                backgroundColor: 'var(--err-bg)',
+                borderColor: 'var(--err-border)',
+                color: 'var(--err-text)',
+              }}
+              className="inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition-opacity hover:opacity-90 cursor-pointer"
+            >
+              <RotateCcw className="h-4 w-4" strokeWidth={2} />
+              Đặt lại toàn bộ tiến độ
+            </button>
+          ) : (
+            <div
+              className="rounded-xl border p-4 space-y-3"
+              style={{
+                backgroundColor: 'var(--err-bg)',
+                borderColor: 'var(--err-border)',
+                color: 'var(--err-text)',
+              }}
+            >
+              <div className="flex items-start gap-2 text-[13px] font-semibold">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+                <span>
+                  Bạn chắc chắn muốn xóa toàn bộ lịch sử làm bài ({state.attempts.length} lượt), sổ lỗi ({Object.keys(state.mistakes).length} câu), tiến độ lộ trình ({state.completedRoadmapDays.length} ngày) và thẻ SRS ({Object.keys(state.srs).length} thẻ)? Hành động này không thể hoàn tác.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetProgress();
+                    setConfirmReset(false);
+                    setBackupFeedback({
+                      tone: 'ok',
+                      message: 'Đã đặt lại toàn bộ tiến độ học về trạng thái ban đầu.',
+                    });
+                  }}
+                  style={{
+                    backgroundColor: 'var(--err-text)',
+                    color: 'var(--surface)',
+                  }}
+                  className="rounded-lg px-4 py-2 text-[12.5px] font-bold cursor-pointer"
+                >
+                  Xác nhận xóa vĩnh viễn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[12.5px] font-semibold text-[var(--ink)] cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

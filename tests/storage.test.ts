@@ -113,7 +113,7 @@ describe('storage client', () => {
     expect(state.attempts).toEqual([]);
     expect(state.mistakes).toEqual({});
     expect(state.srs).toEqual({});
-    expect([15, 17, 19]).toContain(state.fontSize);
+    expect(state.fontSize).toBe(17);
     expect(['light', 'dark']).toContain(state.theme);
   });
 
