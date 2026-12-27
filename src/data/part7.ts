@@ -639,7 +639,7 @@ export const PART7_GROUPS: QuestionGroup[] = [
         title: 'Summit Hotel Block — Partner Rate Policy',
         meta: { Property: 'Grand Meridian Hotel', Code: 'INFRA25' },
         paragraphs: [
-          'Conference attendees booking with promo code INFRA25 receive a nightly rate of $185 (regularly $230), plus complimentary breakfast buffet. Airport shuttle vouchers ($18 each way) are available at the concierge desk for guests staying three nights or more. Reservations checked out before the booked departure date remain subject to a one-night early-departure fee unless changed 48 hours ahead.',
+          'Conference attendees booking with promo code INFRA25 receive a nightly rate of $185 (regularly $230), plus complimentary breakfast buffet. Airport shuttle vouchers (normally $18 each way) are complimentary at the concierge desk for guests staying three nights or more. Reservations checked out before the booked departure date remain subject to a one-night early-departure fee unless changed 48 hours ahead.',
         ],
       },
       {
