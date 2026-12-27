@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { reviewSrsCard } from '../lib/srs';
 import {
+  STORAGE_KEY,
   createDefaultUserState,
   fetchLanInfo,
   listCustomPacks,
@@ -73,16 +74,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveSeqRef = useRef(0);
+  const latestStateRef = useRef<UserState>(state);
+  const flushedStateRef = useRef<UserState | null>(null);
+  const activeSessionRef = useRef<BuiltSession | null>(activeSession);
+
+  useEffect(() => {
+    activeSessionRef.current = activeSession;
+  }, [activeSession]);
+
+  const clearPendingSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  const persistState = useCallback(async (snapshot: UserState, seq: number) => {
+    try {
+      const result = await saveUserState(snapshot);
+      if (!mountedRef.current || seq !== saveSeqRef.current) return;
+      dirtyRef.current = false;
+      setSyncMode(result.syncMode);
+      setSaveStatus('saved');
+    } catch {
+      if (!mountedRef.current || seq !== saveSeqRef.current) return;
+      setSaveStatus('error');
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-      }
+      clearPendingSaveTimer();
     };
-  }, []);
+  }, [clearPendingSaveTimer]);
 
   // Hydrate user state, custom packs, and LAN info on startup.
   useEffect(() => {
@@ -99,6 +125,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       hydratedRef.current = true;
       dirtyRef.current = false;
+      latestStateRef.current = loaded.state;
+      flushedStateRef.current = loaded.state;
       setState(loaded.state);
       setSyncMode(loaded.syncMode);
       setCustomPacks(packs);
@@ -122,42 +150,140 @@ export function AppProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--study-font-size', `${state.fontSize}px`);
   }, [state.theme, state.fontSize]);
 
-  // Persist user mutations with a 400ms debounce.
+  // Persist user mutations with a 400ms debounce (skipped if already flushed immediately).
   useEffect(() => {
     if (!hydratedRef.current || !dirtyRef.current) {
       return;
     }
-
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
+    if (flushedStateRef.current === state) {
+      return;
     }
 
-    const seq = ++saveSeqRef.current;
+    clearPendingSaveTimer();
+    const seq = saveSeqRef.current;
     setSaveStatus('saving');
 
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      void (async () => {
-        try {
-          const result = await saveUserState(state);
-          if (!mountedRef.current || seq !== saveSeqRef.current) return;
-          dirtyRef.current = false;
-          setSyncMode(result.syncMode);
-          setSaveStatus('saved');
-        } catch {
-          if (!mountedRef.current || seq !== saveSeqRef.current) return;
-          setSaveStatus('error');
-        }
-      })();
+      flushedStateRef.current = state;
+      void persistState(state, seq);
     }, SAVE_DEBOUNCE_MS);
-  }, [state]);
+  }, [state, clearPendingSaveTimer, persistState]);
 
-  const mutateState = useCallback((updater: (prev: UserState) => UserState) => {
-    dirtyRef.current = true;
-    setState(updater);
+  // Best-effort synchronous localStorage + keepalive LAN flush when tab hides or unloads.
+  useEffect(() => {
+    const flushOnUnload = () => {
+      if (!hydratedRef.current || !dirtyRef.current) return;
+      const snapshot = latestStateRef.current;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      } catch {
+        // Ignore storage errors during unload.
+      }
+      if (typeof fetch === 'function') {
+        try {
+          void fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(snapshot),
+            keepalive: true,
+          }).catch(() => {});
+        } catch {
+          // Ignore unload fetch errors.
+        }
+      }
+    };
+
+    window.addEventListener('pagehide', flushOnUnload);
+    window.addEventListener('beforeunload', flushOnUnload);
+    return () => {
+      window.removeEventListener('pagehide', flushOnUnload);
+      window.removeEventListener('beforeunload', flushOnUnload);
+    };
   }, []);
 
+  // Refresh server state when returning to an idle clean tab so a stale PC tab never overwrites phone progress.
+  useEffect(() => {
+    let syncInFlight = false;
+
+    const syncFromServerIfNewer = async () => {
+      if (
+        !hydratedRef.current ||
+        dirtyRef.current ||
+        activeSessionRef.current !== null ||
+        syncInFlight
+      ) {
+        return;
+      }
+      syncInFlight = true;
+      try {
+        const loaded = await loadUserState();
+        if (
+          !mountedRef.current ||
+          dirtyRef.current ||
+          activeSessionRef.current !== null
+        ) {
+          return;
+        }
+        if (loaded.syncMode !== 'lan') return;
+        const serverMs = Date.parse(loaded.state.updatedAt);
+        const currentMs = Date.parse(latestStateRef.current.updatedAt);
+        const isNewer =
+          !Number.isNaN(serverMs) && !Number.isNaN(currentMs)
+            ? serverMs > currentMs
+            : loaded.state.updatedAt > latestStateRef.current.updatedAt;
+        if (isNewer) {
+          latestStateRef.current = loaded.state;
+          flushedStateRef.current = loaded.state;
+          setSyncMode(loaded.syncMode);
+          setState(loaded.state);
+        }
+      } finally {
+        syncInFlight = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromServerIfNewer();
+      }
+    };
+    const onFocus = () => {
+      void syncFromServerIfNewer();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
+  const mutateState = useCallback(
+    (updater: (prev: UserState) => UserState, immediate = false) => {
+      const next = updater(latestStateRef.current);
+      latestStateRef.current = next;
+      dirtyRef.current = true;
+      const seq = ++saveSeqRef.current;
+      setState(next);
+
+      if (!hydratedRef.current) {
+        return;
+      }
+
+      if (immediate) {
+        clearPendingSaveTimer();
+        flushedStateRef.current = next;
+        setSaveStatus('saving');
+        void persistState(next, seq);
+      }
+    },
+    [clearPendingSaveTimer, persistState],
+  );
+
   const startSession = useCallback((session: BuiltSession) => {
+    activeSessionRef.current = session;
     setActiveSession(session);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -165,6 +291,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const exitSession = useCallback(() => {
+    activeSessionRef.current = null;
     setActiveSession(null);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -221,7 +348,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           completedRoadmapDays: nextCompletedDays,
           updatedAt: nowIso,
         };
-      });
+      }, true);
     },
     [mutateState],
   );
@@ -269,21 +396,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const replaceState = useCallback(
     (next: UserState) => {
-      mutateState(() => ({
-        ...next,
-        updatedAt: next.updatedAt || new Date().toISOString(),
-      }));
+      mutateState(
+        () => ({
+          ...next,
+          updatedAt: next.updatedAt || new Date().toISOString(),
+        }),
+        true,
+      );
     },
     [mutateState],
   );
 
   const resetProgress = useCallback(() => {
-    mutateState((prev) => ({
-      ...createDefaultUserState(),
-      theme: prev.theme,
-      fontSize: prev.fontSize,
-      updatedAt: new Date().toISOString(),
-    }));
+    mutateState(
+      (prev) => ({
+        ...createDefaultUserState(),
+        theme: prev.theme,
+        fontSize: prev.fontSize,
+        updatedAt: new Date().toISOString(),
+      }),
+      true,
+    );
   }, [mutateState]);
 
   const value = useMemo<AppContextValue>(

@@ -171,9 +171,9 @@ export function ScoreChart({ points, targetTotal = 700 }: ScoreChartProps) {
           opacity="0.85"
         />
         <text
-          x={VIEW_W - PAD_RIGHT}
+          x={PAD_LEFT + 6}
           y={targetY - 6}
-          textAnchor="end"
+          textAnchor="start"
           fill="var(--accent)"
           fontSize="12"
           fontWeight="600"

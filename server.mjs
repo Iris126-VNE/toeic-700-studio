@@ -77,13 +77,14 @@ function getLanUrls(port) {
   return urls;
 }
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = Buffer.from(JSON.stringify(payload), 'utf8');
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': body.length,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -92,6 +93,12 @@ class HttpError extends Error {
   constructor(statusCode, message) {
     super(message);
     this.statusCode = statusCode;
+  }
+}
+
+class PayloadTooLargeError extends HttpError {
+  constructor(message = 'Payload too large') {
+    super(413, message);
   }
 }
 
@@ -106,8 +113,9 @@ async function readBody(req, maxBytes) {
       total += chunk.length;
       if (total > maxBytes) {
         failed = true;
-        reject(new HttpError(413, 'Payload too large'));
-        req.destroy();
+        chunks.length = 0;
+        req.resume();
+        reject(new PayloadTooLargeError('Payload too large'));
         return;
       }
       chunks.push(chunk);
@@ -133,17 +141,64 @@ async function readJsonBody(req) {
   }
 }
 
+const fileWriteQueues = new Map();
+const RENAME_RETRY_DELAYS_MS = [30, 60, 100, 150, 200];
+const TRANSIENT_FS_ERRORS = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function enqueueFileWrite(filePath, task) {
+  const key = path.resolve(filePath);
+  const prev = fileWriteQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  const tracked = next.then(
+    () => {},
+    () => {},
+  ).finally(() => {
+    if (fileWriteQueues.get(key) === tracked) {
+      fileWriteQueues.delete(key);
+    }
+  });
+  fileWriteQueues.set(key, tracked);
+  return next;
+}
+
 async function atomicWriteFile(filePath, data) {
-  const dir = path.dirname(filePath);
-  await fsp.mkdir(dir, { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
-  try {
-    await fsp.writeFile(tmpPath, data);
-    await fsp.rename(tmpPath, filePath);
-  } catch (err) {
-    await fsp.rm(tmpPath, { force: true }).catch(() => {});
-    throw err;
-  }
+  const resolved = path.resolve(filePath);
+  return enqueueFileWrite(resolved, async () => {
+    const dir = path.dirname(resolved);
+    await fsp.mkdir(dir, { recursive: true });
+    const tmpPath = `${resolved}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+    try {
+      await fsp.writeFile(tmpPath, data);
+      let lastErr = null;
+      for (let attempt = 0; attempt <= RENAME_RETRY_DELAYS_MS.length; attempt += 1) {
+        try {
+          await fsp.rename(tmpPath, resolved);
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (!err || !TRANSIENT_FS_ERRORS.has(err.code)) {
+            throw err;
+          }
+          if (attempt < RENAME_RETRY_DELAYS_MS.length) {
+            await sleep(RENAME_RETRY_DELAYS_MS[attempt]);
+          }
+        }
+      }
+      if (lastErr && (lastErr.code === 'EPERM' || lastErr.code === 'EBUSY')) {
+        await fsp.copyFile(tmpPath, resolved);
+        await fsp.rm(tmpPath, { force: true });
+        return;
+      }
+      throw lastErr;
+    } catch (err) {
+      await fsp.rm(tmpPath, { force: true }).catch(() => {});
+      throw err;
+    }
+  });
 }
 
 function isAllowedMediaContentType(headerValue) {
@@ -548,7 +603,8 @@ export function createAppServer({
     } catch (err) {
       if (err instanceof HttpError) {
         if (!res.headersSent) {
-          sendJson(res, err.statusCode, { error: err.message });
+          const extraHeaders = err.statusCode === 413 ? { Connection: 'close' } : {};
+          sendJson(res, err.statusCode, { error: err.message }, extraHeaders);
         } else {
           res.end();
         }
@@ -604,9 +660,20 @@ export function createAppServer({
   return { server, start, close };
 }
 
+function normalizeEntryPath(filePath) {
+  const resolved = path.resolve(filePath);
+  let canonical = resolved;
+  try {
+    canonical = fs.realpathSync(resolved);
+  } catch {
+    // Fall back to resolved path if realpath is unavailable.
+  }
+  return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+}
+
 const isMain =
   Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  normalizeEntryPath(process.argv[1]) === normalizeEntryPath(fileURLToPath(import.meta.url));
 
 if (isMain) {
   const port = Number(process.env.PORT || 5173);

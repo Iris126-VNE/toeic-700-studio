@@ -338,6 +338,91 @@ describe('audioPlayer', () => {
     expect(audios[1].src).toBe('/2.mp3');
   });
 
+  it('detaches TTS handlers before cancel on pause when speech.pause is unavailable so playback does not advance', () => {
+    const spoken: FakeUtterance[] = [];
+    let capturedOnEnd: (() => void) | null = null;
+    let capturedOnError: (() => void) | null = null;
+    const turnChanges: number[] = [];
+    let completed = 0;
+
+    const speechNoPause: SpeechLike = {
+      createUtterance: (text: string) => new FakeUtterance(text),
+      speak(utterance) {
+        spoken.push(utterance as FakeUtterance);
+      },
+      cancel() {
+        // Simulate mobile browser firing stale onend/onerror synchronously during cancel().
+        capturedOnEnd?.();
+        capturedOnError?.();
+      },
+    };
+
+    const player = createAudioQueuePlayer(
+      {
+        onTurnChange: (i) => turnChanges.push(i),
+        onComplete: () => {
+          completed += 1;
+        },
+      },
+      {
+        speech: speechNoPause,
+        pauseMs: 0,
+      },
+    );
+
+    player.play([
+      { speaker: 'A', voice: 'v', accent: 'US', text: 'First TTS turn' },
+      { speaker: 'B', voice: 'v', accent: 'US', text: 'Second TTS turn' },
+    ]);
+
+    expect(spoken).toHaveLength(1);
+    capturedOnEnd = spoken[0].onend;
+    capturedOnError = spoken[0].onerror;
+
+    player.pause();
+
+    expect(spoken[0].onend).toBeNull();
+    expect(spoken[0].onerror).toBeNull();
+    expect(player.isPlaying()).toBe(false);
+    expect(turnChanges).toEqual([0]);
+    expect(completed).toBe(0);
+    expect(spoken).toHaveLength(1);
+  });
+
+  it('detaches audio handlers before falling back to TTS when resume play() rejects', async () => {
+    const audios: FakeAudio[] = [];
+    const speech = createFakeSpeech();
+    const fallbacks: number[] = [];
+
+    const player = createAudioQueuePlayer(
+      { onFallbackTts: (i) => fallbacks.push(i) },
+      {
+        createAudio: (src) => {
+          const a = new FakeAudio(src);
+          audios.push(a);
+          return a;
+        },
+        speech,
+        pauseMs: 0,
+      },
+    );
+
+    player.play([
+      { speaker: 'A', voice: 'v', accent: 'US', text: 'Turn 1', audioUrl: '/1.mp3' },
+      { speaker: 'B', voice: 'v', accent: 'US', text: 'Turn 2', audioUrl: '/2.mp3' },
+    ]);
+    player.pause();
+    player.resume();
+
+    audios[0].triggerReject(new Error('interrupted'));
+    await Promise.resolve();
+
+    expect(audios[0].onended).toBeNull();
+    expect(audios[0].onerror).toBeNull();
+    expect(fallbacks).toEqual([0]);
+    expect(speech.spoken).toHaveLength(1);
+  });
+
   it('speakPhrase cancels previous speech and uses accent locale and clamped rate', () => {
     const speech = createFakeSpeech();
     vi.stubGlobal('speechSynthesis', speech);

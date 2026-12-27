@@ -170,13 +170,39 @@ describe('validateCustomPack', () => {
     expect(result.warnings.some((w) => w.includes('q-p1-1.mp3'))).toBe(true);
   });
 
-  it('provides a valid example pack from createCustomPackTemplate()', () => {
+  it('provides a valid example pack from createCustomPackTemplate() with audioTurns on Part 1 and Part 2', () => {
     const template = createCustomPackTemplate();
     const result = validateCustomPack(template);
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.pack).toBeDefined();
     expect(result.pack!.questions.length).toBeGreaterThan(0);
+
+    const p1 = result.pack!.questions.find((q) => q.id === 'tpl-p1-q1');
+    const p2 = result.pack!.questions.find((q) => q.id === 'tpl-p2-q1');
+    expect(p1?.audioTurns?.length).toBeGreaterThan(0);
+    expect(p2?.audioTurns?.length).toBeGreaterThan(0);
+  });
+
+  it('caps slugified pack IDs at 64 characters and rejects explicit IDs longer than 64 characters', () => {
+    const noId = makeValidPack() as Record<string, unknown>;
+    delete noId.id;
+    noId.name = 'Bo de luyen thi TOEIC cuc ky dai de kiem tra gioi han 64 ky tu ' + 'alpha beta gamma delta';
+    const slugResult = validateCustomPack(noId);
+    expect(slugResult.valid).toBe(true);
+    expect(slugResult.pack!.id.length).toBeLessThanOrEqual(64);
+    expect(slugResult.pack!.id.endsWith('-')).toBe(false);
+    expect(slugResult.pack!.id).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+
+    const exact64 = makeValidPack();
+    exact64.id = 'a'.repeat(64);
+    expect(validateCustomPack(exact64).valid).toBe(true);
+
+    const tooLong = makeValidPack();
+    tooLong.id = 'a'.repeat(65);
+    const rejected = validateCustomPack(tooLong);
+    expect(rejected.valid).toBe(false);
+    expect(rejected.errors.some((e) => e.includes('64'))).toBe(true);
   });
 
   it('accepts valid fully populated nested shapes (graphic, passage, paraphrasePairs, collocations)', () => {

@@ -38,7 +38,7 @@ function downloadJsonFile(filename: string, data: unknown): void {
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function validateBackupState(raw: unknown): {
@@ -88,6 +88,32 @@ export function validateBackupState(raw: unknown): {
         error: 'Có bản ghi trong "attempts" thiếu trường bắt buộc (id, createdAt, mode, title, source, answers).',
       };
     }
+    for (const ans of att.answers) {
+      if (
+        !isPlainObject(ans) ||
+        typeof ans.questionId !== 'string' ||
+        typeof ans.part !== 'number' ||
+        !Number.isInteger(ans.part) ||
+        ans.part < 1 ||
+        ans.part > 7 ||
+        typeof ans.trapType !== 'string' ||
+        (ans.selected !== null &&
+          ans.selected !== 'A' &&
+          ans.selected !== 'B' &&
+          ans.selected !== 'C' &&
+          ans.selected !== 'D') ||
+        typeof ans.correct !== 'boolean' ||
+        typeof ans.secondsSpent !== 'number' ||
+        !Number.isFinite(ans.secondsSpent) ||
+        (ans.source !== 'builtin' && ans.source !== 'custom') ||
+        (ans.packId !== undefined && typeof ans.packId !== 'string')
+      ) {
+        return {
+          valid: false,
+          error: `Bản ghi câu trả lời trong lượt làm "${att.title}" không đúng cấu trúc dữ liệu.`,
+        };
+      }
+    }
   }
   if (!isPlainObject(raw.mistakes)) {
     return { valid: false, error: 'Trường "mistakes" phải là một object hợp lệ.' };
@@ -100,7 +126,12 @@ export function validateBackupState(raw: unknown): {
       !Number.isInteger(entry.part) ||
       entry.part < 1 ||
       entry.part > 7 ||
+      typeof entry.trapType !== 'string' ||
+      (entry.source !== 'builtin' && entry.source !== 'custom') ||
       typeof entry.wrongCount !== 'number' ||
+      !Number.isFinite(entry.wrongCount) ||
+      typeof entry.consecutiveCorrect !== 'number' ||
+      !Number.isFinite(entry.consecutiveCorrect) ||
       typeof entry.mastered !== 'boolean'
     ) {
       return {
@@ -237,6 +268,15 @@ export function SettingsPacksView() {
     setPackBanner(null);
     try {
       const result = await saveCustomPack(validation.pack, mediaFiles);
+      if (!result.ok) {
+        setPackBanner({
+          tone: 'err',
+          message:
+            result.error ??
+            'Lưu bộ đề thất bại. Vui lòng kiểm tra lại file và thử lại.',
+        });
+        return;
+      }
       await refreshPacks();
       setPackBanner({
         tone: 'ok',
@@ -750,11 +790,15 @@ export function SettingsPacksView() {
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-4 text-[13px] leading-relaxed text-[var(--muted)]">
-            Hiện ứng dụng chưa kết nối được với máy chủ đồng bộ LAN. Trên máy tính, hãy chạy lệnh{' '}
+            Hiện ứng dụng chưa kết nối được với máy chủ đồng bộ LAN. Trên máy tính, hãy mở tệp{' '}
             <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-score text-[12px] text-[var(--ink)]">
-              npm start
+              start-toeic700.bat
             </code>{' '}
-            (hoặc mở <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-score text-[12px] text-[var(--ink)]">start-toeic.bat</code>) để bật địa chỉ Wi-Fi cho điện thoại.
+            (hoặc chạy{' '}
+            <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-score text-[12px] text-[var(--ink)]">
+              node server.mjs
+            </code>
+            ) để bật địa chỉ Wi-Fi cho điện thoại.
           </div>
         )}
       </section>

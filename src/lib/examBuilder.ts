@@ -463,10 +463,6 @@ export function buildDailySprint(
 
   const mode: AttemptMode =
     day.sessionType === 'mistake-review' ? 'mistake-drill' : 'daily-sprint';
-  const targetDuration = selectedUnits.reduce(
-    (sum, unit) => sum + unit.questions.reduce((s, q) => s + q.targetSeconds, 0),
-    0,
-  );
 
   return assembleSession(
     {
@@ -475,7 +471,7 @@ export function buildDailySprint(
       mode,
       source: 'builtin',
       roadmapDay: day.day,
-      timeLimitSeconds: Math.max(300, targetDuration),
+      timeLimitSeconds: null,
       immediateFeedback: true,
     },
     selectedUnits,

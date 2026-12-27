@@ -287,4 +287,78 @@ describe('storage client', () => {
     await deleteCustomPack('my-pack-1', offlineFetch);
     expect(await listCustomPacks(offlineFetch)).toEqual([]);
   });
+
+  it('normalizes unsafe media filenames, deduplicates collisions, and rewrites leading-slash media URLs', async () => {
+    const uploadedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'PUT' && url.startsWith('/api/packs/my-pack-1/media/')) {
+        uploadedUrls.push(url);
+        return new Response(JSON.stringify({ ok: true, url }), { status: 200 });
+      }
+      if (init?.method === 'POST' && url === '/api/packs') {
+        return new Response(JSON.stringify({ ok: true, id: 'my-pack-1' }), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const pack = makePack();
+    pack.questions[0].imageUrl = '/p1.png';
+    pack.questions[0].audioTurns![0].audioUrl = 'Clip One (Final).mp3';
+    pack.groups[0].graphic!.imageUrl = 'Map (1).png';
+    pack.groups[0].passages![0].imageUrl = 'Map 1.png';
+    pack.groups[0].audioTurns![0].audioUrl = '/api/packs/other/media/keep.mp3';
+
+    const files = [
+      new File([new Uint8Array([1])], 'p1.png', { type: 'image/png' }),
+      new File([new Uint8Array([2])], 'Clip One (Final).mp3', { type: 'audio/mpeg' }),
+      new File([new Uint8Array([3])], 'Map (1).png', { type: 'image/png' }),
+      new File([new Uint8Array([4])], 'Map 1.png', { type: 'image/png' }),
+    ];
+
+    const res = await saveCustomPack(pack, files, fetchMock);
+    expect(res.ok).toBe(true);
+    expect(res.syncMode).toBe('lan');
+    expect(uploadedUrls).toHaveLength(4);
+    for (const url of uploadedUrls) {
+      const seg = decodeURIComponent(url.split('/').pop()!);
+      expect(seg).toMatch(/^[a-zA-Z0-9._-]{1,120}$/);
+    }
+    expect(new Set(uploadedUrls).size).toBe(4);
+    expect(res.pack.questions[0].imageUrl).toBe('/api/packs/my-pack-1/media/p1.png');
+    expect(res.pack.questions[0].audioTurns![0].audioUrl).toMatch(
+      /^\/api\/packs\/my-pack-1\/media\/Clip-One-Final\.mp3$/,
+    );
+    expect(res.pack.groups[0].graphic!.imageUrl).toBe('/api/packs/my-pack-1/media/Map-1.png');
+    expect(res.pack.groups[0].passages![0].imageUrl).toBe('/api/packs/my-pack-1/media/Map-1-2.png');
+    expect(res.pack.groups[0].audioTurns![0].audioUrl).toBe('/api/packs/other/media/keep.mp3');
+  });
+
+  it('returns ok: false with server error and cleans up partial upload on HTTP 400 without caching locally', async () => {
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${url}`);
+      if (method === 'PUT' && url.startsWith('/api/packs/my-pack-1/media/')) {
+        return new Response(JSON.stringify({ ok: true, url }), { status: 200 });
+      }
+      if (method === 'POST' && url === '/api/packs') {
+        return new Response(JSON.stringify({ error: 'Invalid pack id' }), { status: 400 });
+      }
+      if (method === 'DELETE' && url === '/api/packs/my-pack-1') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const files = [new File([new Uint8Array([1, 2])], 'photo1.png', { type: 'image/png' })];
+    const result = await saveCustomPack(makePack(), files, fetchMock);
+
+    expect(result.ok).toBe(false);
+    expect(result.syncMode).toBe('lan');
+    expect(result.error).toContain('Invalid pack id');
+    expect(calls).toContain('DELETE /api/packs/my-pack-1');
+    expect(memoryStorage.getItem('toeic700_custom_packs_v1')).toBeNull();
+  });
 });

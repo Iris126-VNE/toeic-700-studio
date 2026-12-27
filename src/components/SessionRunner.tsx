@@ -32,6 +32,7 @@ import { rawToScaledListening, rawToScaledReading } from '../lib/scoring';
 import type {
   AttemptAnswer,
   AttemptRecord,
+  AudioTurn,
   BuiltSession,
   ChoiceKey,
   PartNumber,
@@ -185,6 +186,31 @@ function buildWrongRetrySession(
   };
 }
 
+function resolveQuestionAudioTurns(q: Question): AudioTurn[] {
+  if (q.audioTurns && q.audioTurns.length > 0) {
+    return q.audioTurns;
+  }
+  const accent = q.accent ?? 'US';
+  const turns: AudioTurn[] = [];
+  if (q.prompt.trim()) {
+    turns.push({
+      speaker: q.part === 2 ? 'Speaker 1' : 'Narrator',
+      voice: 'default',
+      accent,
+      text: q.prompt.trim(),
+    });
+  }
+  for (const choice of q.choices) {
+    turns.push({
+      speaker: q.part === 2 ? 'Speaker 2' : 'Narrator',
+      voice: 'default',
+      accent,
+      text: `(${choice.key}) ${choice.text}`,
+    });
+  }
+  return turns;
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -218,6 +244,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
     session.timeLimitSeconds,
   );
@@ -263,6 +290,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     setFlagged(new Set());
     setPaletteOpen(false);
     setConfirmExitOpen(false);
+    setConfirmSubmitOpen(false);
     setRemainingSeconds(session.timeLimitSeconds);
     setActiveScreenSeconds(0);
     setChoiceTextVisibleByQ({});
@@ -353,6 +381,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     setSubmittedAttempt(attempt);
     setPaletteOpen(false);
     setConfirmExitOpen(false);
+    setConfirmSubmitOpen(false);
     setPhase('report');
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -477,11 +506,30 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     exitSession();
   }, [phase, screens.length, answeredCount, session.timeLimitSeconds, session.immediateFeedback, exitSession]);
 
+  const requestSubmit = useCallback(() => {
+    if (submittedRef.current || phaseRef.current !== 'active') return;
+    const unanswered = session.questions.length - answeredCount;
+    const isTimedExam = session.timeLimitSeconds !== null && !session.immediateFeedback;
+    if (unanswered > 0 || isTimedExam) {
+      setConfirmSubmitOpen(true);
+      return;
+    }
+    handleSubmit();
+  }, [
+    answeredCount,
+    handleSubmit,
+    session.immediateFeedback,
+    session.questions.length,
+    session.timeLimitSeconds,
+  ]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (confirmExitOpen) {
+        if (confirmSubmitOpen) {
+          setConfirmSubmitOpen(false);
+        } else if (confirmExitOpen) {
           setConfirmExitOpen(false);
         } else if (paletteOpen) {
           setPaletteOpen(false);
@@ -489,7 +537,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         return;
       }
 
-      if (phase === 'report' || confirmExitOpen) return;
+      if (phase === 'report' || confirmExitOpen || confirmSubmitOpen) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
 
@@ -535,6 +583,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     confirmExitOpen,
+    confirmSubmitOpen,
     paletteOpen,
     phase,
     screenIdx,
@@ -1309,7 +1358,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           </div>
 
           <ListeningPlayer
-            turns={q.audioTurns ?? []}
+            turns={resolveQuestionAudioTurns(q)}
             accent={q.accent}
             strictExam={isStrictExam}
             showTranscript={isReviewMode || (session.immediateFeedback && Boolean(answers[q.id]))}
@@ -1334,7 +1383,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       return (
         <div className="mx-auto max-w-[780px] space-y-4">
           <ListeningPlayer
-            turns={q.audioTurns ?? []}
+            turns={resolveQuestionAudioTurns(q)}
             accent={q.accent}
             strictExam={isStrictExam}
             showTranscript={isReviewMode || (session.immediateFeedback && Boolean(answers[q.id]))}
@@ -1579,7 +1628,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             ) : (
               <button
                 type="button"
-                onClick={handleSubmit}
+                onClick={requestSubmit}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" strokeWidth={2} />
@@ -1710,7 +1759,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           ) : (
             <button
               type="button"
-              onClick={handleSubmit}
+              onClick={requestSubmit}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
             >
               <Send className="h-3.5 w-3.5" strokeWidth={2} />
@@ -1719,6 +1768,70 @@ export function SessionRunner({ session }: SessionRunnerProps) {
           )}
         </div>
       </footer>
+
+      {/* Clean theme-styled Submit Confirmation Modal */}
+      {confirmSubmitOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="submit-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-[440px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]">
+                <Send className="h-4.5 w-4.5" strokeWidth={2} />
+              </div>
+              <div>
+                <h2
+                  id="submit-confirm-title"
+                  className="text-[16px] font-bold text-[var(--ink)]"
+                >
+                  Xác nhận nộp bài?
+                </h2>
+                {session.questions.length - answeredCount > 0 ? (
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--muted)]">
+                    Đã trả lời{' '}
+                    <strong className="font-score text-[var(--ink)]">
+                      {answeredCount}/{session.questions.length}
+                    </strong>{' '}
+                    câu. Bạn còn{' '}
+                    <strong className="font-score text-[var(--ink)]">
+                      {session.questions.length - answeredCount}
+                    </strong>{' '}
+                    câu chưa trả lời. Bạn có chắc muốn nộp bài ngay?
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--muted)]">
+                    Bạn đã trả lời đủ{' '}
+                    <strong className="font-score text-[var(--ink)]">
+                      {answeredCount}/{session.questions.length}
+                    </strong>{' '}
+                    câu. Bạn có chắc muốn nộp bài ngay?
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmSubmitOpen(false)}
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+              >
+                Tiếp tục làm bài
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmit}
+                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                Nộp bài ngay
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Clean theme-styled Exit Confirmation Modal */}
       {confirmExitOpen && (

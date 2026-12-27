@@ -197,6 +197,7 @@ export function createAudioQueuePlayer(
 
     let settled = false;
     const onFinished = () => {
+      if (paused) return;
       if (settled || myRunId !== runId) return;
       settled = true;
       if (currentUtterance === utterance) {
@@ -315,13 +316,17 @@ export function createAudioQueuePlayer(
             // Ignore pause error.
           }
         } else {
+          if (currentUtterance) {
+            currentUtterance.onend = null;
+            currentUtterance.onerror = null;
+            currentUtterance = null;
+          }
+          usingTts = false;
           try {
             speech?.cancel();
           } catch {
             // Ignore cancel error.
           }
-          currentUtterance = null;
-          usingTts = false;
         }
       }
       setPlaying(false);
@@ -337,24 +342,23 @@ export function createAudioQueuePlayer(
       if (currentAudio) {
         const audio = currentAudio;
         audio.playbackRate = rate;
-        try {
-          const result = audio.play();
-          if (result && typeof (result as Promise<void>).catch === 'function') {
-            (result as Promise<void>).catch(() => {
-              if (myRunId !== runId || paused) return;
-              const turn = turns[currentIndex];
-              if (currentAudio === audio) {
-                currentAudio = null;
-              }
-              if (turn) fallbackToTts(myRunId, currentIndex, turn);
-            });
-          }
-        } catch {
+        const handleResumeReject = () => {
+          if (myRunId !== runId || paused) return;
+          audio.onended = null;
+          audio.onerror = null;
           const turn = turns[currentIndex];
           if (currentAudio === audio) {
             currentAudio = null;
           }
           if (turn) fallbackToTts(myRunId, currentIndex, turn);
+        };
+        try {
+          const result = audio.play();
+          if (result && typeof (result as Promise<void>).catch === 'function') {
+            (result as Promise<void>).catch(handleResumeReject);
+          }
+        } catch {
+          handleResumeReject();
         }
         return;
       }

@@ -293,6 +293,7 @@ describe('examBuilder', () => {
       expect(d28.mode).toBe('mini-50');
       expect(d28.questions).toHaveLength(50);
       expect(d28.roadmapDay).toBe(28);
+      expect(d28.timeLimitSeconds).toBe(1800);
       expect(d28.questions.every((q) => q.pool === 'drill')).toBe(true);
       assertGroupIntegrity(d28);
 
@@ -300,6 +301,7 @@ describe('examBuilder', () => {
       expect(d42.mode).toBe('mini-100');
       expect(d42.questions).toHaveLength(100);
       expect(d42.roadmapDay).toBe(42);
+      expect(d42.timeLimitSeconds).toBe(3600);
       expect(d42.questions.every((q) => q.pool === 'drill')).toBe(true);
       assertGroupIntegrity(d42);
 
@@ -307,6 +309,7 @@ describe('examBuilder', () => {
       expect(d49.mode).toBe('full-200');
       expect(d49.questions).toHaveLength(200);
       expect(d49.roadmapDay).toBe(49);
+      expect(d49.timeLimitSeconds).toBe(7200);
       expect(d49.questions.every((q) => q.pool === 'mock')).toBe(true);
       assertGroupIntegrity(d49);
 
@@ -314,17 +317,22 @@ describe('examBuilder', () => {
       expect(d56.mode).toBe('full-200');
       expect(d56.questions).toHaveLength(200);
       expect(d56.roadmapDay).toBe(56);
+      expect(d56.timeLimitSeconds).toBe(7200);
       expect(d56.questions.every((q) => q.pool === 'mock')).toBe(true);
       assertGroupIntegrity(d56);
     });
 
-    it('builds valid isolated ~12-18 question sprints with intact groups for all non-milestone days', () => {
+    it('builds valid untimed isolated ~12-18 question sprints with intact groups for all non-milestone days', () => {
+      expect(buildDailySprint(1, {}).timeLimitSeconds).toBeNull();
+      expect(buildDailySprint(3, {}).timeLimitSeconds).toBeNull();
+
       for (const day of ROADMAP_DAYS) {
         if (day.sessionType === 'mini-50' || day.sessionType === 'mini-100' || day.sessionType === 'full-200') {
           continue;
         }
         const session = buildDailySprint(day.day, {});
         expect(session.roadmapDay).toBe(day.day);
+        expect(session.timeLimitSeconds, `day ${day.day} must not auto-submit`).toBeNull();
         expect(session.questions.length, `day ${day.day} count`).toBeGreaterThanOrEqual(12);
         expect(session.questions.length, `day ${day.day} count`).toBeLessThanOrEqual(18);
         expect(

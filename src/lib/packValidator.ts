@@ -74,12 +74,14 @@ function slugifyId(name: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/g, '');
   return ascii || 'custom-pack';
 }
 
 function isSafePackId(id: string): boolean {
-  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(id);
+  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id);
 }
 
 function extractLocalMediaName(url: string): string | null {
@@ -488,7 +490,7 @@ export function validateCustomPack(
   if (rawJson.id !== undefined) {
     if (!isNonEmptyString(rawJson.id) || !isSafePackId(rawJson.id.trim())) {
       errors.push(
-        `Mã bộ đề ("id") không hợp lệ: "${String(rawJson.id)}". Chỉ dùng chữ cái, số, dấu gạch ngang (-) hoặc gạch dưới (_).`,
+        `Mã bộ đề ("id") không hợp lệ: "${String(rawJson.id)}". Chỉ dùng chữ cái, số, dấu gạch ngang (-) hoặc gạch dưới (_), tối đa 64 ký tự.`,
       );
     } else {
       packId = rawJson.id.trim();
@@ -933,6 +935,32 @@ export function createCustomPackTemplate(): CustomPack {
         accent: 'US',
         targetSeconds: 10,
         sceneDescription: 'Một kỹ sư đang xem bản vẽ kỹ thuật trải rộng trên bàn làm việc.',
+        audioTurns: [
+          {
+            speaker: 'Narrator',
+            voice: 'en-US-GuyNeural',
+            accent: 'US',
+            text: '(A) An engineer is reviewing plans on a desk.',
+          },
+          {
+            speaker: 'Narrator',
+            voice: 'en-US-GuyNeural',
+            accent: 'US',
+            text: '(B) Several boxes are stacked against a fence.',
+          },
+          {
+            speaker: 'Narrator',
+            voice: 'en-US-GuyNeural',
+            accent: 'US',
+            text: '(C) People are boarding a commuter train.',
+          },
+          {
+            speaker: 'Narrator',
+            voice: 'en-US-GuyNeural',
+            accent: 'US',
+            text: '(D) Some workers are painting the ceiling.',
+          },
+        ],
         vnExplanation:
           'Đáp án A mô tả đúng hành động đang diễn ra; các lựa chọn B, C, D không khớp bối cảnh.',
       },
@@ -950,6 +978,32 @@ export function createCustomPackTemplate(): CustomPack {
         trapType: 'wh-trap',
         accent: 'UK',
         targetSeconds: 10,
+        audioTurns: [
+          {
+            speaker: 'Speaker 1',
+            voice: 'en-GB-LibbyNeural',
+            accent: 'UK',
+            text: 'When does the training workshop start?',
+          },
+          {
+            speaker: 'Speaker 2',
+            voice: 'en-GB-RyanNeural',
+            accent: 'UK',
+            text: '(A) It begins next Monday morning.',
+          },
+          {
+            speaker: 'Speaker 2',
+            voice: 'en-GB-RyanNeural',
+            accent: 'UK',
+            text: '(B) In the third-floor auditorium.',
+          },
+          {
+            speaker: 'Speaker 2',
+            voice: 'en-GB-RyanNeural',
+            accent: 'UK',
+            text: '(C) Yes, I attended the workshop.',
+          },
+        ],
         vnExplanation:
           'Câu hỏi When cần mốc thời gian; đáp án B trả lời địa điểm và C sai kiểu Yes/No.',
       },

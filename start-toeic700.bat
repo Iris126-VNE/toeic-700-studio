@@ -13,7 +13,7 @@ if errorlevel 1 (
 
 echo Dang khoi dong TOEIC 700 Studio tren cong %PORT%...
 echo Mo trinh duyet tai http://localhost:%PORT%
-start "" /b cmd /c "ping -n 2 127.0.0.1 >nul & start http://localhost:%PORT%"
+start "" /b cmd /c "ping -n 2 127.0.0.1 >nul & start "" "http://localhost:%PORT%""
 node server.mjs
 
 if errorlevel 1 (

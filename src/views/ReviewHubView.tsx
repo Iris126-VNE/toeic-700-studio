@@ -14,7 +14,9 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import { GraphicRenderer } from '../components/GraphicRenderer';
 import { ListeningPlayer } from '../components/ListeningPlayer';
+import { PassageReader } from '../components/PassageReader';
 import { ScoreChart } from '../components/ScoreChart';
 import { useApp } from '../context/AppContext';
 import { GROUP_BY_ID, QUESTION_BY_ID } from '../data';
@@ -567,7 +569,6 @@ export function ReviewHubView() {
                   ? question.prompt
                   : `Câu hỏi ${entry.questionId} (từ bộ đề tự nạp đã xóa)`;
                 const correctChoice = question?.choices.find((c) => c.key === question.answer);
-                const firstPassage = group?.passages?.[0];
                 const transcriptPreview =
                   turns.length > 0 && !isOpen ? turns[0].text : null;
 
@@ -696,22 +697,17 @@ export function ReviewHubView() {
                               />
                             )}
 
-                            {/* Reading passage context snippet */}
-                            {question.part >= 6 && firstPassage && (
-                              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-1.5">
-                                <div className="text-[11.5px] font-bold uppercase tracking-wide text-[var(--muted)]">
-                                  Ngữ cảnh đoạn văn · {firstPassage.title}
-                                </div>
-                                {firstPassage.paragraphs && firstPassage.paragraphs.length > 0 ? (
-                                  <p className="line-clamp-4 study-text-sm text-[var(--ink)]">
-                                    {firstPassage.paragraphs[0]}
-                                  </p>
-                                ) : firstPassage.messages && firstPassage.messages.length > 0 ? (
-                                  <p className="line-clamp-3 study-text-sm text-[var(--ink)]">
-                                    {firstPassage.messages[0].sender}: {firstPassage.messages[0].text}
-                                  </p>
-                                ) : null}
-                              </div>
+                            {/* Part 3/4 graphic context */}
+                            {group?.graphic && (
+                              <GraphicRenderer graphic={group.graphic} />
+                            )}
+
+                            {/* Reading full passage context (tables, double/triple passages) */}
+                            {group?.passages && group.passages.length > 0 && (
+                              <PassageReader
+                                passages={group.passages}
+                                highlightEnabled={false}
+                              />
                             )}
 
                             {/* Choices & Correct Answer */}

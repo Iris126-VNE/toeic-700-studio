@@ -849,7 +849,7 @@ export const PART7_QUESTIONS: Question[] = [
       { key: 'D', text: 'Switch to a monthly pay-per-ride account.' },
     ],
     answer: 'C',
-    trapType: 'not-exception',
+    trapType: 'detail-scan',
     targetSeconds: 55,
     vnExplanation:
       'Đoạn 2: `will automatically receive a 20 percent account credit ... —no application is required` -> không cần làm gì -> (C). Bẫy (A) là dành cho người muốn *tạm dừng* thẻ.',

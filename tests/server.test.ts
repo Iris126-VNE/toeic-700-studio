@@ -309,4 +309,40 @@ describe('server.mjs integration', () => {
     expect(api404.status).toBe(404);
     expect(api404.headers.get('content-type')).toContain('application/json');
   });
+
+  it('returns clean HTTP 413 JSON for oversized payloads instead of resetting the connection', async () => {
+    const oversized = Buffer.alloc(10 * 1024 * 1024 + 1024, 0x61);
+    const res = await rawHttpRequest(ctx.port, 'PUT', '/api/state', oversized, {
+      'Content-Type': 'application/json',
+      'Content-Length': String(oversized.length),
+    });
+    expect(res.status).toBe(413);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.headers.connection).toBe('close');
+    expect(JSON.parse(res.body.toString('utf8'))).toEqual({ error: 'Payload too large' });
+  });
+
+  it('serializes concurrent state writes without corrupting JSON or leaving temp files', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        fetch(`${ctx.baseUrl}/api/state`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: 1, seq: idx }),
+        }),
+      ),
+    );
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+    }
+
+    const finalRes = await fetch(`${ctx.baseUrl}/api/state`);
+    expect(finalRes.status).toBe(200);
+    const finalBody = (await finalRes.json()) as { state: { version: number; seq: number } };
+    expect(finalBody.state.version).toBe(1);
+    expect(typeof finalBody.state.seq).toBe('number');
+
+    const dataFiles = await fs.readdir(ctx.dataDir);
+    expect(dataFiles.some((f) => f.endsWith('.tmp'))).toBe(false);
+  });
 });

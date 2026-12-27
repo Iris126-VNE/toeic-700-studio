@@ -58,7 +58,7 @@ export function TodayView() {
     [completedSet],
   );
 
-  const allCompleted = state.completedRoadmapDays.length >= ROADMAP_DAYS.length;
+  const allCompleted = completedSet.size >= ROADMAP_DAYS.length;
 
   const [expandedPhases, setExpandedPhases] = useState<Set<number>>(
     () => new Set([nextDay.phase]),
@@ -128,19 +128,13 @@ export function TodayView() {
     let session = buildPartDrill({
       part: lever.part,
       trapType: lever.trapType ?? 'all',
+      includeMock: false,
     });
     if (session.questions.length === 0) {
       session = buildPartDrill({
         part: lever.part,
-        trapType: lever.trapType ?? 'all',
-        includeMock: true,
-      });
-    }
-    if (session.questions.length === 0) {
-      session = buildPartDrill({
-        part: lever.part,
         trapType: 'all',
-        includeMock: true,
+        includeMock: false,
       });
     }
     if (session.questions.length > 0) {
