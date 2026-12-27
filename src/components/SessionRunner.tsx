@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PART_TARGET_ACCURACY } from '../data/scoreTable';
+import { resolveAssetUrl } from '../lib/assetUrl';
 import { rawToScaledListening, rawToScaledReading } from '../lib/scoring';
 import type {
   AttemptAnswer,
@@ -1334,7 +1335,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
             {q.imageUrl && !brokenImages[q.id] ? (
               <div className="overflow-hidden rounded-lg bg-[var(--bg)] flex items-center justify-center">
                 <img
-                  src={q.imageUrl}
+                  src={resolveAssetUrl(q.imageUrl)}
                   alt={`Ảnh minh họa câu ${questionNumberById[q.id]}`}
                   className="max-h-[420px] w-full object-contain"
                   onError={() =>

@@ -8,6 +8,17 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import {
+  clearCloudConfig,
+  connectGitHubSync,
+  consumePairingHash,
+  loadCloudConfig,
+  pullCloudState,
+  pushCloudState,
+  saveCloudConfig,
+  type CloudSyncConfig,
+} from '../lib/cloudSync';
+import { mergeUserStates } from '../lib/mergeState';
 import { reviewSrsCard } from '../lib/srs';
 import {
   STORAGE_KEY,
@@ -16,6 +27,7 @@ import {
   listCustomPacks,
   loadUserState,
   saveUserState,
+  type SyncMode,
 } from '../lib/storage';
 import type {
   AttemptRecord,
@@ -40,7 +52,9 @@ export interface AppContextValue {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
   customPacks: CustomPack[];
-  syncMode: 'lan' | 'local';
+  syncMode: SyncMode;
+  cloudConfig: CloudSyncConfig | null;
+  cloudError: string | null;
   saveStatus: 'saved' | 'saving' | 'error';
   lanInfo: LanInfo | null;
   activeSession: BuiltSession | null;
@@ -53,6 +67,9 @@ export interface AppContextValue {
   refreshPacks: () => Promise<void>;
   replaceState: (next: UserState) => void;
   resetProgress: () => void;
+  connectCloud: (token: string) => Promise<{ ok: boolean; error?: string; created?: boolean }>;
+  syncCloudNow: () => Promise<{ ok: boolean; error?: string }>;
+  disconnectCloud: () => void;
 }
 
 const SAVE_DEBOUNCE_MS = 400;
@@ -64,7 +81,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [customPacks, setCustomPacks] = useState<CustomPack[]>([]);
-  const [syncMode, setSyncMode] = useState<'lan' | 'local'>('local');
+  const [syncMode, setSyncMode] = useState<SyncMode>('local');
+  const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig | null>(() => loadCloudConfig());
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [lanInfo, setLanInfo] = useState<LanInfo | null>(null);
   const [activeSession, setActiveSession] = useState<BuiltSession | null>(null);
@@ -77,10 +96,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const latestStateRef = useRef<UserState>(state);
   const flushedStateRef = useRef<UserState | null>(null);
   const activeSessionRef = useRef<BuiltSession | null>(activeSession);
+  const lanInfoRef = useRef<LanInfo | null>(lanInfo);
 
   useEffect(() => {
     activeSessionRef.current = activeSession;
   }, [activeSession]);
+
+  useEffect(() => {
+    lanInfoRef.current = lanInfo;
+  }, [lanInfo]);
 
   const clearPendingSaveTimer = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -95,6 +119,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current || seq !== saveSeqRef.current) return;
       dirtyRef.current = false;
       setSyncMode(result.syncMode);
+      setCloudConfig(loadCloudConfig());
+      setCloudError(result.cloudError ?? null);
       setSaveStatus('saved');
     } catch {
       if (!mountedRef.current || seq !== saveSeqRef.current) return;
@@ -110,11 +136,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [clearPendingSaveTimer]);
 
-  // Hydrate user state, custom packs, and LAN info on startup.
+  // Hydrate user state (consuming any #sync= pairing link first), custom packs, and LAN info on startup.
   useEffect(() => {
     let cancelled = false;
 
     async function hydrate() {
+      const paired = consumePairingHash();
+      if (paired && !cancelled) {
+        setCloudConfig(paired);
+      }
+
       const [loaded, packs, info] = await Promise.all([
         loadUserState(),
         listCustomPacks(),
@@ -127,8 +158,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dirtyRef.current = false;
       latestStateRef.current = loaded.state;
       flushedStateRef.current = loaded.state;
+      lanInfoRef.current = info;
       setState(loaded.state);
       setSyncMode(loaded.syncMode);
+      setCloudConfig(loadCloudConfig());
+      setCloudError(loaded.cloudError ?? null);
       setCustomPacks(packs);
       setLanInfo(info);
       setSaveStatus('saved');
@@ -180,7 +214,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch {
         // Ignore storage errors during unload.
       }
-      if (typeof fetch === 'function') {
+      if (typeof fetch === 'function' && lanInfoRef.current !== null) {
         try {
           void fetch('/api/state', {
             method: 'PUT',
@@ -202,11 +236,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Refresh server state when returning to an idle clean tab so a stale PC tab never overwrites phone progress.
+  // Refresh cloud or LAN state when returning to an idle clean tab so stale tabs never overwrite newer progress.
   useEffect(() => {
     let syncInFlight = false;
 
-    const syncFromServerIfNewer = async () => {
+    const syncFromRemoteIfNeeded = async () => {
       if (
         !hydratedRef.current ||
         dirtyRef.current ||
@@ -217,6 +251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       syncInFlight = true;
       try {
+        const activeCloud = loadCloudConfig();
         const loaded = await loadUserState();
         if (
           !mountedRef.current ||
@@ -225,6 +260,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ) {
           return;
         }
+
+        if (activeCloud) {
+          setCloudConfig(loadCloudConfig());
+          setCloudError(loaded.cloudError ?? null);
+          setSyncMode(loaded.syncMode);
+          if (loaded.syncMode === 'cloud') {
+            latestStateRef.current = loaded.state;
+            flushedStateRef.current = loaded.state;
+            setState(loaded.state);
+          }
+          return;
+        }
+
         if (loaded.syncMode !== 'lan') return;
         const serverMs = Date.parse(loaded.state.updatedAt);
         const currentMs = Date.parse(latestStateRef.current.updatedAt);
@@ -245,11 +293,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void syncFromServerIfNewer();
+        void syncFromRemoteIfNeeded();
       }
     };
     const onFocus = () => {
-      void syncFromServerIfNewer();
+      void syncFromRemoteIfNeeded();
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -419,6 +467,109 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, [mutateState]);
 
+  const mirrorToLocalAndLan = useCallback(async (snapshot: UserState) => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota errors.
+    }
+    if (lanInfoRef.current !== null && typeof fetch === 'function') {
+      try {
+        await fetch('/api/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(snapshot),
+        });
+      } catch {
+        // Ignore best-effort LAN mirror failure.
+      }
+    }
+  }, []);
+
+  const connectCloud = useCallback(
+    async (token: string): Promise<{ ok: boolean; error?: string; created?: boolean }> => {
+      setSaveStatus('saving');
+      try {
+        const result = await connectGitHubSync(token, latestStateRef.current);
+        saveCloudConfig(result.config);
+        clearPendingSaveTimer();
+        dirtyRef.current = false;
+        latestStateRef.current = result.state;
+        flushedStateRef.current = result.state;
+        await mirrorToLocalAndLan(result.state);
+        if (mountedRef.current) {
+          setCloudConfig(result.config);
+          setCloudError(null);
+          setState(result.state);
+          setSyncMode('cloud');
+          setSaveStatus('saved');
+        }
+        return { ok: true, created: result.created };
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Không thể kết nối GitHub Gist.';
+        if (mountedRef.current) {
+          setCloudError(message);
+          setSaveStatus('saved');
+        }
+        return { ok: false, error: message };
+      }
+    },
+    [clearPendingSaveTimer, mirrorToLocalAndLan],
+  );
+
+  const syncCloudNow = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const cfg = loadCloudConfig();
+    if (!cfg) {
+      return { ok: false, error: 'Chưa kết nối GitHub Gist.' };
+    }
+    setSaveStatus('saving');
+    const pulled = await pullCloudState(cfg);
+    if (!pulled.ok) {
+      if (mountedRef.current) {
+        setCloudError(pulled.error);
+        setSaveStatus('saved');
+      }
+      return { ok: false, error: pulled.error };
+    }
+
+    const merged = mergeUserStates(latestStateRef.current, pulled.state);
+    const pushed = await pushCloudState(cfg, merged);
+    if (!pushed.ok) {
+      if (mountedRef.current) {
+        setCloudError(pushed.error);
+        setSaveStatus('saved');
+      }
+      return { ok: false, error: pushed.error };
+    }
+
+    const updatedCfg: CloudSyncConfig = { ...cfg, lastSyncedAt: pushed.syncedAt };
+    saveCloudConfig(updatedCfg);
+    clearPendingSaveTimer();
+    dirtyRef.current = false;
+    latestStateRef.current = merged;
+    flushedStateRef.current = merged;
+    await mirrorToLocalAndLan(merged);
+
+    if (mountedRef.current) {
+      setCloudConfig(updatedCfg);
+      setCloudError(null);
+      setState(merged);
+      setSyncMode('cloud');
+      setSaveStatus('saved');
+    }
+    return { ok: true };
+  }, [clearPendingSaveTimer, mirrorToLocalAndLan]);
+
+  const disconnectCloud = useCallback(() => {
+    clearCloudConfig();
+    setCloudConfig(null);
+    setCloudError(null);
+    setSyncMode(lanInfoRef.current ? 'lan' : 'local');
+  }, []);
+
   const value = useMemo<AppContextValue>(
     () => ({
       state,
@@ -427,6 +578,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setActiveTab,
       customPacks,
       syncMode,
+      cloudConfig,
+      cloudError,
       saveStatus,
       lanInfo,
       activeSession,
@@ -439,6 +592,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshPacks,
       replaceState,
       resetProgress,
+      connectCloud,
+      syncCloudNow,
+      disconnectCloud,
     }),
     [
       state,
@@ -446,6 +602,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeTab,
       customPacks,
       syncMode,
+      cloudConfig,
+      cloudError,
       saveStatus,
       lanInfo,
       activeSession,
@@ -458,6 +616,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshPacks,
       replaceState,
       resetProgress,
+      connectCloud,
+      syncCloudNow,
+      disconnectCloud,
     ],
   );
 

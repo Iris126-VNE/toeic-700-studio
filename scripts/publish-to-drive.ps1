@@ -62,6 +62,7 @@ foreach ($dir in $CopyDirs) {
 $RootFiles = @(
     "server.mjs",
     "start-toeic700.bat",
+    "update-web.bat",
     "package.json",
     "tsconfig.json",
     "vite.config.ts",

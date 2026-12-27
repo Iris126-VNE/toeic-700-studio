@@ -6,6 +6,7 @@ import {
   MapPin,
   Table2,
 } from 'lucide-react';
+import { resolveAssetUrl } from '../lib/assetUrl';
 import type { GraphicSpec } from '../types/toeic';
 
 export interface GraphicRendererProps {
@@ -197,7 +198,7 @@ export function GraphicRenderer({ graphic }: GraphicRendererProps) {
           {graphic.imageUrl && !imgError && (
             <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
               <img
-                src={graphic.imageUrl}
+                src={resolveAssetUrl(graphic.imageUrl)}
                 alt={graphic.title}
                 className="w-full max-h-[300px] object-contain"
                 onError={() => setImgError(true)}
@@ -235,7 +236,7 @@ export function GraphicRenderer({ graphic }: GraphicRendererProps) {
           {graphic.imageUrl && !imgError ? (
             <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
               <img
-                src={graphic.imageUrl}
+                src={resolveAssetUrl(graphic.imageUrl)}
                 alt={graphic.title}
                 className="w-full max-h-[420px] object-contain"
                 onError={() => setImgError(true)}

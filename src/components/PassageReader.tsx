@@ -13,6 +13,7 @@ import {
   Receipt,
   Star,
 } from 'lucide-react';
+import { resolveAssetUrl } from '../lib/assetUrl';
 import type { PassageItem } from '../types/toeic';
 
 export interface PassageReaderProps {
@@ -322,7 +323,7 @@ export function PassageReader({
             ) : (
               <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
                 <img
-                  src={passage.imageUrl}
+                  src={resolveAssetUrl(passage.imageUrl)}
                   alt={passage.title}
                   className="w-full max-h-[360px] object-contain"
                   onError={() =>

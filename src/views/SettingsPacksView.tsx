@@ -3,25 +3,46 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Cloud,
   Copy,
   Download,
+  ExternalLink,
   FileJson,
   FolderPlus,
   Layers,
   Moon,
+  RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Smartphone,
   Sun,
   Trash2,
+  Unlink,
   Upload,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { buildPairingLink } from '../lib/cloudSync';
 import { createCustomPackTemplate, validateCustomPack } from '../lib/packValidator';
 import { deleteCustomPack, saveCustomPack } from '../lib/storage';
 import type { CustomPack, UserState } from '../types/toeic';
 
 const FONT_SIZES: readonly (15 | 17 | 19)[] = [15, 17, 19];
+const GITHUB_NEW_TOKEN_URL =
+  'https://github.com/settings/tokens/new?scopes=gist&description=TOEIC%20700%20Studio%20Sync';
+
+function formatSyncTime(iso: string | undefined): string {
+  if (!iso) return 'Chưa đồng bộ';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -186,6 +207,8 @@ export function SettingsPacksView() {
     state,
     customPacks,
     syncMode,
+    cloudConfig,
+    cloudError,
     lanInfo,
     refreshPacks,
     setActiveTab,
@@ -193,6 +216,9 @@ export function SettingsPacksView() {
     setFontSize,
     replaceState,
     resetProgress,
+    connectCloud,
+    syncCloudNow,
+    disconnectCloud,
   } = useApp();
 
   // --- Section 1: Custom pack importer ---
@@ -213,10 +239,20 @@ export function SettingsPacksView() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // --- Section 2: LAN URL copy feedback ---
+  // --- Section 2: Cloud Sync (GitHub Gist) ---
+  const [tokenInput, setTokenInput] = useState('');
+  const [connectingCloud, setConnectingCloud] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [copiedPairingLink, setCopiedPairingLink] = useState(false);
+  const [cloudBanner, setCloudBanner] = useState<{
+    tone: 'ok' | 'err';
+    message: string;
+  } | null>(null);
+
+  // --- Section 3: LAN URL copy feedback ---
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
-  // --- Section 3: Backup & Reset ---
+  // --- Section 4: Backup & Reset ---
   const [backupFeedback, setBackupFeedback] = useState<{
     tone: 'ok' | 'err';
     message: string;
@@ -323,21 +359,25 @@ export function SettingsPacksView() {
     }
   };
 
+  const copyTextToClipboard = async (text: string) => {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const input = document.createElement('textarea');
+    input.value = text;
+    input.setAttribute('readonly', '');
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand('copy');
+    document.body.removeChild(input);
+  };
+
   const handleCopyLanUrl = async (url: string) => {
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(url);
-      } else {
-        const input = document.createElement('textarea');
-        input.value = url;
-        input.setAttribute('readonly', '');
-        input.style.position = 'fixed';
-        input.style.opacity = '0';
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-      }
+      await copyTextToClipboard(url);
       setCopiedUrl(url);
       setTimeout(() => {
         setCopiedUrl((prev) => (prev === url ? null : prev));
@@ -345,6 +385,87 @@ export function SettingsPacksView() {
     } catch {
       // Clipboard blocked in non-HTTPS contexts; user can still select text manually.
     }
+  };
+
+  const handleConnectCloud = async () => {
+    const trimmed = tokenInput.trim();
+    if (!trimmed) {
+      setCloudBanner({
+        tone: 'err',
+        message: 'Vui lòng dán GitHub Personal Access Token (quyền gist) trước khi kết nối.',
+      });
+      return;
+    }
+    setConnectingCloud(true);
+    setCloudBanner(null);
+    try {
+      const result = await connectCloud(trimmed);
+      if (result.ok) {
+        setTokenInput('');
+        setCloudBanner({
+          tone: 'ok',
+          message: result.created
+            ? 'Đã tạo Private Gist mới và đồng bộ tiến độ thành công!'
+            : 'Đã kết nối lại Private Gist có sẵn và gộp tiến độ PC ↔ Điện thoại thành công!',
+        });
+      } else {
+        setCloudBanner({
+          tone: 'err',
+          message: result.error ?? 'Không thể kết nối GitHub Gist.',
+        });
+      }
+    } finally {
+      setConnectingCloud(false);
+    }
+  };
+
+  const handleSyncCloudNow = async () => {
+    setSyncingCloud(true);
+    setCloudBanner(null);
+    try {
+      const result = await syncCloudNow();
+      if (result.ok) {
+        setCloudBanner({
+          tone: 'ok',
+          message: 'Đã kéo, gộp không mất dữ liệu và đẩy tiến độ mới nhất lên Private Gist!',
+        });
+      } else {
+        setCloudBanner({
+          tone: 'err',
+          message: result.error ?? 'Đồng bộ thất bại. Vui lòng thử lại.',
+        });
+      }
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
+
+  const handleCopyPairingLink = async () => {
+    if (!cloudConfig) return;
+    try {
+      const link = buildPairingLink(window.location.href, cloudConfig);
+      await copyTextToClipboard(link);
+      setCopiedPairingLink(true);
+      setCloudBanner({
+        tone: 'ok',
+        message: 'Đã sao chép link ghép sang điện thoại. Hãy gửi riêng cho chính mình (Zalo/Telegram Cloud).',
+      });
+      window.setTimeout(() => setCopiedPairingLink(false), 2500);
+    } catch {
+      setCloudBanner({
+        tone: 'err',
+        message: 'Không thể sao chép link tự động. Vui lòng kiểm tra quyền clipboard của trình duyệt.',
+      });
+    }
+  };
+
+  const handleDisconnectCloud = () => {
+    disconnectCloud();
+    setCopiedPairingLink(false);
+    setCloudBanner({
+      tone: 'ok',
+      message: 'Đã ngắt kết nối đám mây trên thiết bị này. Dữ liệu trên Private Gist và trình duyệt vẫn được giữ nguyên.',
+    });
   };
 
   const handleExportBackup = () => {
@@ -711,7 +832,224 @@ export function SettingsPacksView() {
       </section>
 
       {/* ================================================================= */}
-      {/* SECTION 2: MOBILE & LAN SYNC                                      */}
+      {/* SECTION 2: CLOUD SYNC (PRIVATE GITHUB GIST — PC <-> PHONE 4G)     */}
+      {/* ================================================================= */}
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <Cloud className="h-5 w-5" strokeWidth={1.9} />
+            </div>
+            <div>
+              <h2 className="text-[16px] font-bold text-[var(--ink)]">
+                Đồng bộ Đám mây (GitHub Gist — PC ↔ Điện thoại 4G)
+              </h2>
+              <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                Học trên máy tính hay ngoài đường bằng 4G đều tự đồng bộ tiến độ, sổ lỗi và thẻ SRS qua Private Gist riêng tư của bạn.
+              </p>
+            </div>
+          </div>
+
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold"
+            style={
+              cloudConfig && !cloudError
+                ? { backgroundColor: 'var(--ok-bg)', color: 'var(--ok-text)' }
+                : cloudConfig && cloudError
+                  ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-text)' }
+                  : { backgroundColor: 'var(--surface-subtle)', color: 'var(--muted)' }
+            }
+          >
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full"
+              style={{
+                backgroundColor:
+                  cloudConfig && !cloudError
+                    ? 'var(--ok-text)'
+                    : cloudConfig && cloudError
+                      ? 'var(--warn-text)'
+                      : 'var(--muted)',
+              }}
+            />
+            {cloudConfig
+              ? cloudError
+                ? 'Cần kiểm tra đồng bộ'
+                : 'Đã đồng bộ Đám mây'
+              : 'Chưa kết nối'}
+          </span>
+        </div>
+
+        {!cloudConfig ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-2.5">
+                <div className="text-[13px] font-bold text-[var(--ink)]">
+                  Bước 1: Tạo GitHub Token (chỉ quyền Gist)
+                </div>
+                <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+                  Mở GitHub, cuộn xuống cuối trang bấm <strong>Generate token</strong> rồi sao chép mã bắt đầu bằng <code className="rounded bg-[var(--surface-subtle)] px-1 py-0.5 font-score text-[11.5px] text-[var(--ink)]">ghp_</code>.
+                </p>
+                <a
+                  href={GITHUB_NEW_TOKEN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--surface-subtle)]"
+                >
+                  Tạo GitHub Token (chỉ quyền Gist)
+                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
+                </a>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-2.5">
+                <label
+                  htmlFor="github-gist-token-input"
+                  className="block text-[13px] font-bold text-[var(--ink)]"
+                >
+                  Bước 2: Dán token &amp; kết nối
+                </label>
+                <input
+                  id="github-gist-token-input"
+                  type="password"
+                  autoComplete="off"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !connectingCloud) {
+                      void handleConnectCloud();
+                    }
+                  }}
+                  placeholder="Dán token ghp_... vào đây"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-score text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={connectingCloud}
+                  onClick={() => {
+                    void handleConnectCloud();
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  <Cloud className="h-4 w-4" strokeWidth={2} />
+                  {connectingCloud ? 'Đang kết nối...' : 'Kết nối & Đồng bộ ngay'}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2 rounded-lg bg-[var(--surface-subtle)] px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={2} />
+              <span>
+                Bảo mật riêng tư: Token chỉ lưu trong trình duyệt của bạn (localStorage), không bao giờ gửi về máy chủ bên thứ ba. Dữ liệu nằm trong <strong>Private Gist</strong> (không công khai) và tự gộp thông minh để không ghi đè lẫn nhau giữa PC và điện thoại.
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+              <div className="space-y-0.5">
+                <div className="text-[11.5px] font-medium text-[var(--muted)]">Tài khoản GitHub</div>
+                <div className="font-score text-[13.5px] font-bold text-[var(--ink)] truncate">
+                  {cloudConfig.login ? `@${cloudConfig.login}` : 'Đã xác thực'}
+                </div>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11.5px] font-medium text-[var(--muted)]">Private Gist ID</div>
+                <div className="font-score text-[13.5px] font-bold text-[var(--ink)] truncate" title={cloudConfig.gistId}>
+                  {cloudConfig.gistId.slice(0, 10)}…
+                </div>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11.5px] font-medium text-[var(--muted)]">Lần đồng bộ cuối</div>
+                <div className="font-score text-[13px] font-semibold text-[var(--ink)]">
+                  {formatSyncTime(cloudConfig.lastSyncedAt)}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={syncingCloud}
+                onClick={() => {
+                  void handleSyncCloudNow();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${syncingCloud ? 'animate-spin' : ''}`}
+                  strokeWidth={2}
+                />
+                {syncingCloud ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCopyPairingLink();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+              >
+                {copiedPairingLink ? (
+                  <>
+                    <Check className="h-4 w-4" style={{ color: 'var(--ok-text)' }} strokeWidth={2.2} />
+                    Đã sao chép link ghép
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+                    Sao chép link ghép sang điện thoại
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDisconnectCloud}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--muted)] transition-colors hover:border-[var(--err-border)] hover:text-[var(--err-text)] cursor-pointer"
+              >
+                <Unlink className="h-3.5 w-3.5" strokeWidth={2} />
+                Ngắt kết nối
+              </button>
+            </div>
+
+            <div className="flex items-start gap-2 rounded-lg bg-[var(--surface-subtle)] px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={2} />
+              <span>
+                <strong>Ghép nhanh 1 chạm:</strong> Gửi riêng link ghép cho chính mình qua Zalo/Telegram Cloud. Mã kết nối nằm sau dấu <code className="rounded bg-[var(--bg)] px-1 font-score text-[11.5px] text-[var(--ink)]">#sync=</code> nên không bao giờ đi qua máy chủ web và sẽ tự xóa khỏi thanh địa chỉ ngay khi mở trên điện thoại.
+              </span>
+            </div>
+          </div>
+        )}
+
+        {(cloudBanner || cloudError) && (
+          <div
+            className="flex items-start gap-2 rounded-xl border px-4 py-3 text-[13px]"
+            style={
+              cloudBanner?.tone === 'ok' && !cloudError
+                ? {
+                    backgroundColor: 'var(--ok-bg)',
+                    borderColor: 'var(--ok-border)',
+                    color: 'var(--ok-text)',
+                  }
+                : {
+                    backgroundColor: 'var(--err-bg)',
+                    borderColor: 'var(--err-border)',
+                    color: 'var(--err-text)',
+                  }
+            }
+          >
+            {cloudBanner?.tone === 'ok' && !cloudError ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+            )}
+            <span>{cloudError ?? cloudBanner?.message}</span>
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* SECTION 3: MOBILE & LAN SYNC                                      */}
       {/* ================================================================= */}
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -732,7 +1070,7 @@ export function SettingsPacksView() {
           <span
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold"
             style={
-              syncMode === 'lan'
+              syncMode === 'lan' || (syncMode === 'cloud' && lanInfo)
                 ? { backgroundColor: 'var(--ok-bg)', color: 'var(--ok-text)' }
                 : { backgroundColor: 'var(--surface-subtle)', color: 'var(--muted)' }
             }
@@ -741,12 +1079,19 @@ export function SettingsPacksView() {
               aria-hidden="true"
               className="h-2 w-2 rounded-full"
               style={{
-                backgroundColor: syncMode === 'lan' ? 'var(--ok-text)' : 'var(--muted)',
+                backgroundColor:
+                  syncMode === 'lan' || (syncMode === 'cloud' && lanInfo)
+                    ? 'var(--ok-text)'
+                    : 'var(--muted)',
               }}
             />
-            {syncMode === 'lan'
-              ? 'Đang đồng bộ LAN qua server.mjs'
-              : 'Chế độ cục bộ localStorage'}
+            {syncMode === 'cloud'
+              ? lanInfo
+                ? 'Đám mây chính · LAN sẵn sàng'
+                : 'Đang dùng Đám mây (bản web tĩnh)'
+              : syncMode === 'lan'
+                ? 'Đang đồng bộ LAN qua server.mjs'
+                : 'Chế độ cục bộ localStorage'}
           </span>
         </div>
 

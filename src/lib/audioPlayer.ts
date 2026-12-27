@@ -1,4 +1,5 @@
 import type { Accent, AudioTurn } from '../types/toeic';
+import { resolveAssetUrl } from './assetUrl';
 
 export const ACCENT_LOCALE: Record<Accent, string> = {
   US: 'en-US',
@@ -231,7 +232,8 @@ export function createAudioQueuePlayer(
     const turn = turns[index];
     if (turn.audioUrl && createAudio) {
       usingTts = false;
-      const audio = createAudio(turn.audioUrl);
+      const resolvedSrc = resolveAssetUrl(turn.audioUrl) ?? turn.audioUrl;
+      const audio = createAudio(resolvedSrc);
       currentAudio = audio;
       audio.playbackRate = rate;
 

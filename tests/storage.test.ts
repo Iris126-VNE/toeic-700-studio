@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearCloudConfig,
+  GIST_FILENAME,
+  loadCloudConfig,
+  saveCloudConfig,
+} from '../src/lib/cloudSync';
+import {
   STORAGE_KEY,
   createDefaultUserState,
   deleteCustomPack,
@@ -360,5 +366,92 @@ describe('storage client', () => {
     expect(result.error).toContain('Invalid pack id');
     expect(calls).toContain('DELETE /api/packs/my-pack-1');
     expect(memoryStorage.getItem('toeic700_custom_packs_v1')).toBeNull();
+  });
+
+  it('merges local and GitHub Gist state on load and pushes to Gist on save when cloud config is active', async () => {
+    saveCloudConfig({
+      token: 'ghp_cloud_test',
+      gistId: 'gist-cloud-1',
+      login: 'Iris126-VNE',
+    });
+
+    const localState: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [1, 2],
+      updatedAt: '2026-12-21T08:00:00.000Z',
+    };
+    memoryStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
+
+    const remoteState: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [2, 3],
+      theme: 'dark',
+      updatedAt: '2026-12-22T08:00:00.000Z',
+    };
+
+    let lastPatched: UserState | null = null;
+    const staticHostFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/state') {
+        return new Response('Not found', { status: 404 });
+      }
+      if (url === 'https://api.github.com/gists/gist-cloud-1' && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            id: 'gist-cloud-1',
+            files: { [GIST_FILENAME]: { content: JSON.stringify(remoteState) } },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://api.github.com/gists/gist-cloud-1' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { files: Record<string, { content: string }> };
+        lastPatched = JSON.parse(body.files[GIST_FILENAME].content) as UserState;
+        return new Response(JSON.stringify({ id: 'gist-cloud-1' }), { status: 200 });
+      }
+      return new Response('Unexpected', { status: 500 });
+    });
+
+    const loaded = await loadUserState(staticHostFetch);
+    expect(loaded.syncMode).toBe('cloud');
+    expect(loaded.cloudError).toBeUndefined();
+    expect(loaded.state.completedRoadmapDays).toEqual([1, 2, 3]);
+    expect(loaded.state.theme).toBe('dark');
+    expect(lastPatched).not.toBeNull();
+    expect(lastPatched!.completedRoadmapDays).toEqual([1, 2, 3]);
+    expect(loadCloudConfig()?.lastSyncedAt).toBeTruthy();
+
+    const saved = await saveUserState(
+      { ...loaded.state, completedRoadmapDays: [1, 2, 3, 4] },
+      staticHostFetch,
+    );
+    expect(saved.syncMode).toBe('cloud');
+    expect(lastPatched!.completedRoadmapDays).toEqual([1, 2, 3, 4]);
+
+    clearCloudConfig();
+  });
+
+  it('falls back cleanly to local state with cloudError when cloud pull fails', async () => {
+    saveCloudConfig({ token: 'ghp_expired', gistId: 'gist-401' });
+    const localState: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [5],
+    };
+    memoryStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/state') {
+        return new Response('Not found', { status: 404 });
+      }
+      return new Response('Bad credentials', { status: 401 });
+    });
+
+    const loaded = await loadUserState(fetchMock);
+    expect(loaded.syncMode).toBe('local');
+    expect(loaded.state.completedRoadmapDays).toEqual([5]);
+    expect(loaded.cloudError).toContain('Token GitHub không hợp lệ');
+
+    clearCloudConfig();
   });
 });

@@ -3,6 +3,7 @@ import {
   BookMarked,
   CalendarDays,
   ClipboardCheck,
+  Cloud,
   Layers,
   Moon,
   Settings,
@@ -55,6 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     activeTab,
     setActiveTab,
     syncMode,
+    cloudError,
     saveStatus,
     activeSession,
     toggleTheme,
@@ -87,18 +89,24 @@ export function AppShell({ children }: { children: ReactNode }) {
       ? 'Đang lưu...'
       : saveStatus === 'error'
         ? 'Lỗi lưu dữ liệu'
-        : syncMode === 'lan'
-          ? 'Đã đồng bộ LAN'
-          : 'Chế độ cục bộ';
+        : syncMode === 'cloud'
+          ? 'Đã đồng bộ Đám mây'
+          : syncMode === 'lan'
+            ? 'Đã đồng bộ LAN'
+            : 'Chế độ cục bộ';
 
   const syncDotColor =
     saveStatus === 'error'
       ? 'var(--err-text)'
       : saveStatus === 'saving'
         ? 'var(--warn-text)'
-        : syncMode === 'lan'
-          ? 'var(--ok-text)'
-          : 'var(--muted)';
+        : cloudError
+          ? 'var(--warn-text)'
+          : syncMode === 'cloud' || syncMode === 'lan'
+            ? 'var(--ok-text)'
+            : 'var(--muted)';
+
+  const syncTitle = cloudError ? `${syncLabel} — ${cloudError}` : syncLabel;
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
@@ -238,17 +246,24 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {/* Sync status pill */}
           <div
+            title={syncTitle}
             className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium ${
               saveStatus === 'error'
                 ? 'bg-[var(--err-bg)] text-[var(--err-text)]'
-                : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                : syncMode === 'cloud' && !cloudError
+                  ? 'bg-[var(--ok-bg)] text-[var(--ok-text)]'
+                  : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
             }`}
           >
-            <span
-              aria-hidden="true"
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: syncDotColor }}
-            />
+            {syncMode === 'cloud' && saveStatus === 'saved' && !cloudError ? (
+              <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: syncDotColor }}
+              />
+            )}
             <span className="truncate">{syncLabel}</span>
           </div>
         </div>
@@ -267,15 +282,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="flex items-center gap-1.5">
           <span
-            title={syncLabel}
+            title={syncTitle}
             aria-label={syncLabel}
-            className="mr-1 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-2 py-1 text-[10.5px] font-medium text-[var(--muted)]"
+            className={`mr-1 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10.5px] font-medium ${
+              syncMode === 'cloud' && saveStatus === 'saved' && !cloudError
+                ? 'bg-[var(--ok-bg)] text-[var(--ok-text)]'
+                : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+            }`}
           >
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: syncDotColor }}
-            />
+            {syncMode === 'cloud' && saveStatus === 'saved' && !cloudError ? (
+              <Cloud className="h-3 w-3 shrink-0" strokeWidth={2} />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: syncDotColor }}
+              />
+            )}
             <span className="hidden sm:inline">{syncLabel}</span>
           </span>
 

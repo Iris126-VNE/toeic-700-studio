@@ -5,23 +5,24 @@ import type {
   UserState,
 } from '../types/toeic';
 
+import {
+  loadCloudConfig,
+  pullCloudState,
+  pushCloudState,
+  saveCloudConfig,
+} from './cloudSync';
+import {
+  createDefaultUserState,
+  mergeUserStates,
+  normalizeUserState,
+} from './mergeState';
+
+export { createDefaultUserState };
+
+export type SyncMode = 'cloud' | 'lan' | 'local';
+
 export const STORAGE_KEY = 'toeic700_state_v1';
 const PACKS_CACHE_KEY = 'toeic700_custom_packs_v1';
-
-export function createDefaultUserState(): UserState {
-  return {
-    version: 1,
-    theme: 'light',
-    fontSize: 17,
-    targetScore: 700,
-    baselineScore: 550,
-    completedRoadmapDays: [],
-    attempts: [],
-    mistakes: {},
-    srs: {},
-    updatedAt: new Date().toISOString(),
-  };
-}
 
 function getStorage(): Storage | null {
   try {
@@ -56,37 +57,19 @@ function writeJsonStorage(key: string, value: unknown): void {
   }
 }
 
-function normalizeUserState(raw: unknown): UserState {
-  const fallback = createDefaultUserState();
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return fallback;
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
   }
-  const obj = raw as Partial<UserState>;
-  const fontSize: 15 | 17 | 19 =
-    obj.fontSize === 15 || obj.fontSize === 17 || obj.fontSize === 19
-      ? obj.fontSize
-      : fallback.fontSize;
-
-  return {
-    version: 1,
-    theme: obj.theme === 'dark' ? 'dark' : 'light',
-    fontSize,
-    targetScore: 700,
-    baselineScore: typeof obj.baselineScore === 'number' ? obj.baselineScore : 550,
-    completedRoadmapDays: Array.isArray(obj.completedRoadmapDays)
-      ? obj.completedRoadmapDays.filter((d): d is number => typeof d === 'number')
-      : [],
-    attempts: Array.isArray(obj.attempts) ? obj.attempts : [],
-    mistakes:
-      obj.mistakes && typeof obj.mistakes === 'object' && !Array.isArray(obj.mistakes)
-        ? obj.mistakes
-        : {},
-    srs:
-      obj.srs && typeof obj.srs === 'object' && !Array.isArray(obj.srs)
-        ? obj.srs
-        : {},
-    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
-  };
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys
+    .filter((k) => obj[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`)
+    .join(',')}}`;
 }
 
 function getFetch(fetchImpl?: typeof fetch): typeof fetch | null {
@@ -96,37 +79,82 @@ function getFetch(fetchImpl?: typeof fetch): typeof fetch | null {
 
 export async function loadUserState(
   fetchImpl?: typeof fetch,
-): Promise<{ state: UserState; syncMode: 'lan' | 'local' }> {
+): Promise<{ state: UserState; syncMode: SyncMode; cloudError?: string }> {
   const fetchFn = getFetch(fetchImpl);
+  let baseState: UserState | null = null;
+  let baseMode: 'lan' | 'local' = 'local';
+  let lanAvailable = false;
+
   if (fetchFn) {
     try {
       const res = await fetchFn('/api/state');
       if (res.ok) {
+        lanAvailable = true;
+        baseMode = 'lan';
         const data = (await res.json()) as { state?: unknown };
         if (data && data.state !== null && data.state !== undefined) {
-          const normalized = normalizeUserState(data.state);
-          writeJsonStorage(STORAGE_KEY, normalized);
-          return { state: normalized, syncMode: 'lan' };
+          baseState = normalizeUserState(data.state);
+          writeJsonStorage(STORAGE_KEY, baseState);
+        } else {
+          baseState = normalizeUserState(readJsonStorage<unknown>(STORAGE_KEY));
         }
-        const localFallback = normalizeUserState(readJsonStorage<unknown>(STORAGE_KEY));
-        return { state: localFallback, syncMode: 'lan' };
       }
     } catch {
       // Network error or static open -> seamless localStorage fallback.
     }
   }
 
-  const localState = normalizeUserState(readJsonStorage<unknown>(STORAGE_KEY));
-  return { state: localState, syncMode: 'local' };
+  if (!baseState) {
+    baseState = normalizeUserState(readJsonStorage<unknown>(STORAGE_KEY));
+  }
+
+  const cloudConfig = loadCloudConfig();
+  if (!cloudConfig) {
+    return { state: baseState, syncMode: baseMode };
+  }
+
+  const pulled = await pullCloudState(cloudConfig, fetchImpl);
+  if (!pulled.ok) {
+    return { state: baseState, syncMode: baseMode, cloudError: pulled.error };
+  }
+
+  const merged = mergeUserStates(baseState, pulled.state);
+  writeJsonStorage(STORAGE_KEY, merged);
+
+  if (lanAvailable && fetchFn) {
+    try {
+      await fetchFn('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(merged),
+      });
+    } catch {
+      // Ignore best-effort LAN mirror failure.
+    }
+  }
+
+  let syncedAt = new Date().toISOString();
+  if (stableStringify(merged) !== stableStringify(pulled.state)) {
+    const pushed = await pushCloudState(cloudConfig, merged, fetchImpl);
+    if (pushed.ok) {
+      syncedAt = pushed.syncedAt;
+    } else {
+      return { state: merged, syncMode: 'cloud', cloudError: pushed.error };
+    }
+  }
+
+  saveCloudConfig({ ...cloudConfig, lastSyncedAt: syncedAt });
+  return { state: merged, syncMode: 'cloud' };
 }
 
 export async function saveUserState(
   state: UserState,
   fetchImpl?: typeof fetch,
-): Promise<{ syncMode: 'lan' | 'local' }> {
+): Promise<{ syncMode: SyncMode; cloudError?: string }> {
   const normalized = normalizeUserState(state);
   writeJsonStorage(STORAGE_KEY, normalized);
 
+  let lanOk = false;
   const fetchFn = getFetch(fetchImpl);
   if (fetchFn) {
     try {
@@ -136,14 +164,27 @@ export async function saveUserState(
         body: JSON.stringify(normalized),
       });
       if (res.ok) {
-        return { syncMode: 'lan' };
+        lanOk = true;
       }
     } catch {
-      // Offline -> state is already persisted in localStorage.
+      // Static host or offline -> state is already persisted in localStorage.
     }
   }
 
-  return { syncMode: 'local' };
+  const cloudConfig = loadCloudConfig();
+  if (cloudConfig) {
+    const pushed = await pushCloudState(cloudConfig, normalized, fetchImpl);
+    if (pushed.ok) {
+      saveCloudConfig({ ...cloudConfig, lastSyncedAt: pushed.syncedAt });
+      return { syncMode: 'cloud' };
+    }
+    return {
+      syncMode: lanOk ? 'lan' : 'local',
+      cloudError: pushed.error,
+    };
+  }
+
+  return { syncMode: lanOk ? 'lan' : 'local' };
 }
 
 export async function fetchLanInfo(

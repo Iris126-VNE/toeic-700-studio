@@ -21,6 +21,7 @@ import { ScoreChart } from '../components/ScoreChart';
 import { useApp } from '../context/AppContext';
 import { GROUP_BY_ID, QUESTION_BY_ID } from '../data';
 import { SRS_DECK } from '../data/srsDeck';
+import { resolveAssetUrl } from '../lib/assetUrl';
 import { speakPhrase } from '../lib/audioPlayer';
 import { buildMistakeDrill } from '../lib/examBuilder';
 import { computeScoreSummary } from '../lib/scoring';
@@ -678,7 +679,7 @@ export function ReviewHubView() {
                             {question.imageUrl && (
                               <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
                                 <img
-                                  src={question.imageUrl}
+                                  src={resolveAssetUrl(question.imageUrl)}
                                   alt={question.sceneDescription ?? question.prompt}
                                   className="max-h-[300px] w-full object-contain bg-[var(--bg)]"
                                 />
