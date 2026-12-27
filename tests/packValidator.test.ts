@@ -178,4 +178,99 @@ describe('validateCustomPack', () => {
     expect(result.pack).toBeDefined();
     expect(result.pack!.questions.length).toBeGreaterThan(0);
   });
+
+  it('accepts valid fully populated nested shapes (graphic, passage, paraphrasePairs, collocations)', () => {
+    const raw = makeValidPack() as Record<string, unknown>;
+    const groups = raw.groups as Array<Record<string, unknown>>;
+    groups[0].graphic = {
+      kind: 'schedule',
+      title: 'Shuttle Timetable',
+      subtitle: 'Weekdays only',
+      headers: ['Route', 'Departure'],
+      rows: [
+        ['Lobby', '08:00'],
+        ['Annex', '08:15'],
+      ],
+      items: [{ label: 'Note', value: 'Delayed on holidays', note: 'Call desk' }],
+    };
+    const passages = groups[0].passages as Array<Record<string, unknown>>;
+    passages[0].messages = [{ sender: 'Linh', time: '09:10', text: 'Confirmed.' }];
+    passages[0].table = {
+      headers: ['Floor', 'Status'],
+      rows: [['1', 'Closed']],
+    };
+    const qs = raw.questions as Array<Record<string, unknown>>;
+    qs[3].paraphrasePairs = [{ source: 'closed', target: 'out of service' }];
+    qs[3].collocations = ['lobby elevator', 'Monday morning'];
+
+    const result = validateCustomPack(raw);
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.pack?.groups[0].graphic?.rows).toEqual([
+      ['Lobby', '08:00'],
+      ['Annex', '08:15'],
+    ]);
+    expect(result.pack?.groups[0].passages?.[0].messages).toEqual([
+      { sender: 'Linh', time: '09:10', text: 'Confirmed.' },
+    ]);
+    expect(result.pack?.questions[3].paraphrasePairs).toEqual([
+      { source: 'closed', target: 'out of service' },
+    ]);
+    expect(result.pack?.questions[3].collocations).toEqual(['lobby elevator', 'Monday morning']);
+  });
+
+  it('rejects malformed passage.paragraphs when given a string instead of string[]', () => {
+    const raw = makeValidPack() as Record<string, unknown>;
+    const passages = (raw.groups as Array<Record<string, unknown>>)[0].passages as Array<
+      Record<string, unknown>
+    >;
+    passages[0].paragraphs = 'Plain text instead of array';
+    const result = validateCustomPack(raw);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => /paragraphs/i.test(e))).toBe(true);
+  });
+
+  it('rejects malformed passage.messages, passage.meta, and passage.table', () => {
+    const raw = makeValidPack() as Record<string, unknown>;
+    const passages = (raw.groups as Array<Record<string, unknown>>)[0].passages as Array<
+      Record<string, unknown>
+    >;
+    passages[0].messages = [{ sender: 'A', time: 915, text: null }];
+    passages[0].meta = { From: 123 };
+    passages[0].table = { headers: 'Floor', rows: [['1', 2]] };
+    const result = validateCustomPack(raw);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => /messages/i.test(e))).toBe(true);
+    expect(result.errors.some((e) => /meta/i.test(e))).toBe(true);
+    expect(result.errors.some((e) => /table/i.test(e))).toBe(true);
+  });
+
+  it('rejects malformed graphic.headers, graphic.rows, and graphic.items', () => {
+    const raw = makeValidPack() as Record<string, unknown>;
+    (raw.groups as Array<Record<string, unknown>>)[0].graphic = {
+      kind: 'table',
+      title: 'Broken Table',
+      subtitle: 42,
+      headers: ['Col A', 99],
+      rows: ['not-a-row-array'],
+      items: [{ label: 'Fee', value: 100 }],
+    };
+    const result = validateCustomPack(raw);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => /subtitle/i.test(e))).toBe(true);
+    expect(result.errors.some((e) => /headers/i.test(e))).toBe(true);
+    expect(result.errors.some((e) => /rows/i.test(e))).toBe(true);
+    expect(result.errors.some((e) => /items/i.test(e))).toBe(true);
+  });
+
+  it('rejects malformed paraphrasePairs and non-string collocations', () => {
+    const raw = makeValidPack() as Record<string, unknown>;
+    const qs = raw.questions as Array<Record<string, unknown>>;
+    qs[2].paraphrasePairs = [{ source: 'before' }];
+    qs[2].collocations = ['submit a report', 123];
+    const result = validateCustomPack(raw);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => /paraphrasePairs/i.test(e))).toBe(true);
+    expect(result.errors.some((e) => /collocations/i.test(e))).toBe(true);
+  });
 });

@@ -141,13 +141,301 @@ function validateAudioTurns(
         errors.push(`${contextLabel}: audioTurns[${idx}].audioUrl phải là chuỗi.`);
       }
     }
-    const evidenceFor =
-      Array.isArray(turn.evidenceFor) && turn.evidenceFor.every((x) => typeof x === 'string')
-        ? (turn.evidenceFor as string[])
-        : undefined;
+    let evidenceFor: string[] | undefined;
+    if (turn.evidenceFor !== undefined) {
+      evidenceFor = validateStringArray(
+        turn.evidenceFor,
+        `${contextLabel}: audioTurns[${idx}].evidenceFor`,
+        errors,
+      );
+    }
     result.push({ speaker, voice, accent, text: turn.text, audioUrl, evidenceFor });
   });
   return result;
+}
+
+function validateStringArray(
+  raw: unknown,
+  fieldLabel: string,
+  errors: string[],
+): string[] | undefined {
+  if (!Array.isArray(raw)) {
+    errors.push(`${fieldLabel} phải là một mảng chuỗi.`);
+    return undefined;
+  }
+  const result: string[] = [];
+  let allValid = true;
+  raw.forEach((item, idx) => {
+    if (typeof item !== 'string') {
+      errors.push(`${fieldLabel}[${idx}] phải là chuỗi văn bản.`);
+      allValid = false;
+      return;
+    }
+    result.push(item);
+  });
+  return allValid ? result : undefined;
+}
+
+function validateStringMatrix(
+  raw: unknown,
+  fieldLabel: string,
+  errors: string[],
+): string[][] | undefined {
+  if (!Array.isArray(raw)) {
+    errors.push(`${fieldLabel} phải là mảng 2 chiều (mảng các hàng chuỗi).`);
+    return undefined;
+  }
+  const rows: string[][] = [];
+  let allValid = true;
+  raw.forEach((row, rIdx) => {
+    if (!Array.isArray(row)) {
+      errors.push(`${fieldLabel}[${rIdx}] phải là một mảng chuỗi.`);
+      allValid = false;
+      return;
+    }
+    const cells: string[] = [];
+    row.forEach((cell, cIdx) => {
+      if (typeof cell !== 'string') {
+        errors.push(`${fieldLabel}[${rIdx}][${cIdx}] phải là chuỗi văn bản.`);
+        allValid = false;
+        return;
+      }
+      cells.push(cell);
+    });
+    rows.push(cells);
+  });
+  return allValid ? rows : undefined;
+}
+
+function validateStringRecord(
+  raw: unknown,
+  fieldLabel: string,
+  errors: string[],
+): Record<string, string> | undefined {
+  if (!isRecord(raw)) {
+    errors.push(`${fieldLabel} phải là đối tượng JSON chứa cặp khóa – giá trị chuỗi.`);
+    return undefined;
+  }
+  const result: Record<string, string> = {};
+  let allValid = true;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== 'string') {
+      errors.push(`${fieldLabel}.${key} phải là chuỗi văn bản.`);
+      allValid = false;
+      continue;
+    }
+    result[key] = value;
+  }
+  return allValid ? result : undefined;
+}
+
+function validateGraphic(
+  raw: unknown,
+  contextLabel: string,
+  errors: string[],
+  checkMedia: (url: string, label: string) => void,
+): GraphicSpec | undefined {
+  if (!isRecord(raw)) {
+    errors.push(`${contextLabel}: graphic phải là đối tượng JSON.`);
+    return undefined;
+  }
+  if (
+    typeof raw.kind !== 'string' ||
+    !VALID_GRAPHIC_KINDS.has(raw.kind) ||
+    !isNonEmptyString(raw.title)
+  ) {
+    errors.push(`${contextLabel}: graphic thiếu kind hợp lệ hoặc title.`);
+    return undefined;
+  }
+  const kind = raw.kind as GraphicSpec['kind'];
+  const title = raw.title.trim();
+
+  let subtitle: string | undefined;
+  if (raw.subtitle !== undefined) {
+    if (typeof raw.subtitle === 'string') {
+      subtitle = raw.subtitle;
+    } else {
+      errors.push(`${contextLabel}: graphic.subtitle phải là chuỗi văn bản.`);
+    }
+  }
+
+  const headers =
+    raw.headers !== undefined
+      ? validateStringArray(raw.headers, `${contextLabel}: graphic.headers`, errors)
+      : undefined;
+
+  const rows =
+    raw.rows !== undefined
+      ? validateStringMatrix(raw.rows, `${contextLabel}: graphic.rows`, errors)
+      : undefined;
+
+  let items: GraphicSpec['items'];
+  if (raw.items !== undefined) {
+    if (!Array.isArray(raw.items)) {
+      errors.push(`${contextLabel}: graphic.items phải là một mảng.`);
+    } else {
+      const validItems: NonNullable<GraphicSpec['items']> = [];
+      let allItemsValid = true;
+      raw.items.forEach((item, idx) => {
+        if (!isRecord(item)) {
+          errors.push(`${contextLabel}: graphic.items[${idx}] phải là đối tượng JSON.`);
+          allItemsValid = false;
+          return;
+        }
+        if (typeof item.label !== 'string' || typeof item.value !== 'string') {
+          errors.push(
+            `${contextLabel}: graphic.items[${idx}] cần trường label và value kiểu chuỗi.`,
+          );
+          allItemsValid = false;
+          return;
+        }
+        if (item.note !== undefined && typeof item.note !== 'string') {
+          errors.push(`${contextLabel}: graphic.items[${idx}].note phải là chuỗi văn bản.`);
+          allItemsValid = false;
+          return;
+        }
+        validItems.push({
+          label: item.label,
+          value: item.value,
+          note: typeof item.note === 'string' ? item.note : undefined,
+        });
+      });
+      if (allItemsValid) {
+        items = validItems;
+      }
+    }
+  }
+
+  let imageUrl: string | undefined;
+  if (raw.imageUrl !== undefined) {
+    if (typeof raw.imageUrl === 'string') {
+      imageUrl = raw.imageUrl.trim();
+      if (imageUrl) {
+        checkMedia(imageUrl, `${contextLabel} (graphic)`);
+      }
+    } else {
+      errors.push(`${contextLabel}: graphic.imageUrl phải là chuỗi văn bản.`);
+    }
+  }
+
+  return { kind, title, subtitle, headers, rows, items, imageUrl };
+}
+
+function validatePassage(
+  raw: unknown,
+  contextLabel: string,
+  errors: string[],
+  checkMedia: (url: string, label: string) => void,
+): PassageItem | undefined {
+  if (!isRecord(raw)) {
+    errors.push(`${contextLabel} phải là đối tượng JSON.`);
+    return undefined;
+  }
+  if (
+    !isNonEmptyString(raw.id) ||
+    typeof raw.docType !== 'string' ||
+    !VALID_DOC_TYPES.has(raw.docType) ||
+    !isNonEmptyString(raw.title)
+  ) {
+    errors.push(`${contextLabel} thiếu id, title hoặc docType hợp lệ.`);
+    return undefined;
+  }
+  const id = raw.id.trim();
+  const docType = raw.docType as PassageItem['docType'];
+  const title = raw.title.trim();
+
+  const meta =
+    raw.meta !== undefined
+      ? validateStringRecord(raw.meta, `${contextLabel}.meta`, errors)
+      : undefined;
+
+  const paragraphs =
+    raw.paragraphs !== undefined
+      ? validateStringArray(raw.paragraphs, `${contextLabel}.paragraphs`, errors)
+      : undefined;
+
+  let messages: PassageItem['messages'];
+  if (raw.messages !== undefined) {
+    if (!Array.isArray(raw.messages)) {
+      errors.push(`${contextLabel}.messages phải là một mảng.`);
+    } else {
+      const validMessages: NonNullable<PassageItem['messages']> = [];
+      let allMessagesValid = true;
+      raw.messages.forEach((msg, mIdx) => {
+        if (!isRecord(msg)) {
+          errors.push(`${contextLabel}.messages[${mIdx}] phải là đối tượng JSON.`);
+          allMessagesValid = false;
+          return;
+        }
+        if (
+          typeof msg.sender !== 'string' ||
+          typeof msg.time !== 'string' ||
+          typeof msg.text !== 'string'
+        ) {
+          errors.push(
+            `${contextLabel}.messages[${mIdx}] cần các trường sender, time, text kiểu chuỗi.`,
+          );
+          allMessagesValid = false;
+          return;
+        }
+        validMessages.push({ sender: msg.sender, time: msg.time, text: msg.text });
+      });
+      if (allMessagesValid) {
+        messages = validMessages;
+      }
+    }
+  }
+
+  let table: PassageItem['table'];
+  if (raw.table !== undefined) {
+    if (!isRecord(raw.table)) {
+      errors.push(`${contextLabel}.table phải là đối tượng JSON.`);
+    } else {
+      const headers = validateStringArray(raw.table.headers, `${contextLabel}.table.headers`, errors);
+      const rows = validateStringMatrix(raw.table.rows, `${contextLabel}.table.rows`, errors);
+      if (headers && rows) {
+        table = { headers, rows };
+      }
+    }
+  }
+
+  let imageUrl: string | undefined;
+  if (raw.imageUrl !== undefined) {
+    if (typeof raw.imageUrl === 'string') {
+      imageUrl = raw.imageUrl.trim();
+      if (imageUrl) {
+        checkMedia(imageUrl, `${contextLabel} (passage "${id}")`);
+      }
+    } else {
+      errors.push(`${contextLabel}.imageUrl phải là chuỗi văn bản.`);
+    }
+  }
+
+  return { id, docType, title, meta, paragraphs, messages, table, imageUrl };
+}
+
+function validateParaphrasePairs(
+  raw: unknown,
+  contextLabel: string,
+  errors: string[],
+): { source: string; target: string }[] | undefined {
+  if (!Array.isArray(raw)) {
+    errors.push(`${contextLabel}: paraphrasePairs phải là một mảng.`);
+    return undefined;
+  }
+  const pairs: { source: string; target: string }[] = [];
+  let allValid = true;
+  raw.forEach((item, idx) => {
+    if (!isRecord(item) || !isNonEmptyString(item.source) || !isNonEmptyString(item.target)) {
+      errors.push(
+        `${contextLabel}: paraphrasePairs[${idx}] cần trường source và target kiểu chuỗi không rỗng.`,
+      );
+      allValid = false;
+      return;
+    }
+    pairs.push({ source: item.source, target: item.target });
+  });
+  return allValid ? pairs : undefined;
 }
 
 export function validateCustomPack(
@@ -288,23 +576,10 @@ export function validateCustomPack(
           checkMedia,
         );
 
-        let graphic: GraphicSpec | undefined;
-        if (rawGroup.graphic !== undefined) {
-          if (!isRecord(rawGroup.graphic)) {
-            errors.push(`nhóm "${gId}": graphic phải là đối tượng JSON.`);
-          } else if (
-            typeof rawGroup.graphic.kind !== 'string' ||
-            !VALID_GRAPHIC_KINDS.has(rawGroup.graphic.kind) ||
-            !isNonEmptyString(rawGroup.graphic.title)
-          ) {
-            errors.push(`nhóm "${gId}": graphic thiếu kind hợp lệ hoặc title.`);
-          } else {
-            if (typeof rawGroup.graphic.imageUrl === 'string' && rawGroup.graphic.imageUrl.trim()) {
-              checkMedia(rawGroup.graphic.imageUrl, `nhóm "${gId}" (graphic)`);
-            }
-            graphic = rawGroup.graphic as unknown as GraphicSpec;
-          }
-        }
+        const graphic =
+          rawGroup.graphic !== undefined
+            ? validateGraphic(rawGroup.graphic, `nhóm "${gId}"`, errors, checkMedia)
+            : undefined;
 
         let passages: PassageItem[] | undefined;
         if (rawGroup.passages !== undefined) {
@@ -313,25 +588,15 @@ export function validateCustomPack(
           } else {
             const validPassages: PassageItem[] = [];
             rawGroup.passages.forEach((p, pIdx) => {
-              if (!isRecord(p)) {
-                errors.push(`nhóm "${gId}": passages[${pIdx}] phải là đối tượng JSON.`);
-                return;
+              const validated = validatePassage(
+                p,
+                `nhóm "${gId}": passages[${pIdx}]`,
+                errors,
+                checkMedia,
+              );
+              if (validated) {
+                validPassages.push(validated);
               }
-              if (
-                !isNonEmptyString(p.id) ||
-                typeof p.docType !== 'string' ||
-                !VALID_DOC_TYPES.has(p.docType) ||
-                !isNonEmptyString(p.title)
-              ) {
-                errors.push(
-                  `nhóm "${gId}": passages[${pIdx}] thiếu id, title hoặc docType hợp lệ.`,
-                );
-                return;
-              }
-              if (typeof p.imageUrl === 'string' && p.imageUrl.trim()) {
-                checkMedia(p.imageUrl, `nhóm "${gId}" (passage "${p.id}")`);
-              }
-              validPassages.push(p as unknown as PassageItem);
             });
             passages = validPassages;
           }
@@ -545,6 +810,16 @@ export function validateCustomPack(
         checkMedia,
       );
 
+      const paraphrasePairs =
+        rawQ.paraphrasePairs !== undefined
+          ? validateParaphrasePairs(rawQ.paraphrasePairs, `Câu hỏi "${qId}"`, errors)
+          : undefined;
+
+      const collocations =
+        rawQ.collocations !== undefined
+          ? validateStringArray(rawQ.collocations, `Câu hỏi "${qId}": collocations`, errors)
+          : undefined;
+
       const vnExplanation = typeof rawQ.vnExplanation === 'string' ? rawQ.vnExplanation : '';
 
       const question: Question = {
@@ -561,12 +836,8 @@ export function validateCustomPack(
         accent,
         targetSeconds,
         vnExplanation,
-        paraphrasePairs: Array.isArray(rawQ.paraphrasePairs)
-          ? (rawQ.paraphrasePairs as { source: string; target: string }[])
-          : undefined,
-        collocations: Array.isArray(rawQ.collocations)
-          ? (rawQ.collocations as string[])
-          : undefined,
+        paraphrasePairs,
+        collocations,
         imageUrl,
         sceneDescription:
           typeof rawQ.sceneDescription === 'string' ? rawQ.sceneDescription : undefined,
