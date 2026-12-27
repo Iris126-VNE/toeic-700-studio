@@ -1,11 +1,30 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TOEIC 700 Studio</title>
+    <title>TOEIC 700 Studio — Mục tiêu 700 điểm</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('toeic700_state_v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var theme = parsed && parsed.theme === 'dark' ? 'dark' : 'light';
+          var fontSize =
+            parsed && (parsed.fontSize === 15 || parsed.fontSize === 17 || parsed.fontSize === 19)
+              ? parsed.fontSize
+              : 17;
+          var root = document.documentElement;
+          root.dataset.theme = theme;
+          root.style.colorScheme = theme;
+          root.style.setProperty('--study-font-size', fontSize + 'px');
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
