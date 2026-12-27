@@ -10,10 +10,13 @@ import {
   createDefaultUserState,
   deleteCustomPack,
   fetchLanInfo,
+  getStateStorageKey,
   listCustomPacks,
   loadUserState,
+  readLocalUserState,
   saveCustomPack,
   saveUserState,
+  writeLocalUserState,
 } from '../src/lib/storage';
 import type { CustomPack, UserState } from '../src/types/toeic';
 
@@ -567,5 +570,209 @@ describe('storage client', () => {
     expect(remoteHolder.state.attempts).toEqual([]);
 
     clearCloudConfig();
+  });
+
+  it('namespaces localStorage keys strictly per Google UID vs guest mode', () => {
+    expect(getStateStorageKey(null)).toBe('toeic700_state_v1');
+    expect(getStateStorageKey(undefined)).toBe('toeic700_state_v1');
+    expect(getStateStorageKey('uid_A')).toBe('toeic700_state_v1_u_uid_A');
+    expect(getStateStorageKey('uid_B')).toBe('toeic700_state_v1_u_uid_B');
+  });
+
+  it('isolates Account A, Account B, and Guest storage completely without cross-leaking progress', async () => {
+    const remoteDb = new Map<string, UserState>();
+    const pullRemote = vi.fn(async (uid: string) => ({
+      ok: true as const,
+      state: remoteDb.has(uid) ? remoteDb.get(uid)! : null,
+    }));
+    const pushRemote = vi.fn(async (uid: string, state: UserState) => {
+      remoteDb.set(uid, state);
+      return { ok: true as const, syncedAt: '2026-12-27T12:00:00.000Z' };
+    });
+
+    // Seed Guest progress first
+    writeLocalUserState(
+      {
+        ...createDefaultUserState(),
+        completedRoadmapDays: [10],
+        updatedAt: '2026-12-27T08:00:00.000Z',
+      },
+      null,
+    );
+
+    const forbidGuestOrLanFetch = vi.fn(async () => {
+      throw new Error('Must NOT hit /api/state or GitHub Gist when signed in with Google UID');
+    });
+
+    // Save progress under user_A
+    const stateA: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [1, 2],
+      attempts: [
+        {
+          id: 'att-user-a',
+          createdAt: '2026-12-27T09:00:00.000Z',
+          mode: 'daily-sprint',
+          title: 'Account A Sprint',
+          source: 'builtin',
+          durationSeconds: 120,
+          answers: [],
+        },
+      ],
+      updatedAt: '2026-12-27T09:05:00.000Z',
+    };
+
+    const savedA = await saveUserState(stateA, forbidGuestOrLanFetch, {
+      uid: 'user_A',
+      email: 'a@gmail.com',
+      pullRemote,
+      pushRemote,
+    });
+    expect(savedA.syncMode).toBe('google');
+    expect(forbidGuestOrLanFetch).not.toHaveBeenCalled();
+
+    // Load user_B -> completely empty, must NOT see user_A or Guest!
+    const loadedB = await loadUserState(forbidGuestOrLanFetch, {
+      uid: 'user_B',
+      pullRemote,
+      pushRemote,
+    });
+    expect(loadedB.syncMode).toBe('google');
+    expect(loadedB.remoteExisted).toBe(false);
+    expect(loadedB.state.completedRoadmapDays).toEqual([]);
+    expect(loadedB.state.attempts).toEqual([]);
+    expect(readLocalUserState('user_B').attempts).toEqual([]);
+    expect(forbidGuestOrLanFetch).not.toHaveBeenCalled();
+
+    // Load Guest -> still ONLY day 10, must NOT see user_A!
+    const offlineFetch = vi.fn(async () => {
+      throw new TypeError('offline');
+    });
+    const loadedGuest = await loadUserState(offlineFetch);
+    expect(loadedGuest.syncMode).toBe('local');
+    expect(loadedGuest.state.completedRoadmapDays).toEqual([10]);
+    expect(loadedGuest.state.attempts).toEqual([]);
+  });
+
+  it('merges concurrent PC and phone updates on the SAME Google UID and honors overwriteRemote', async () => {
+    const remoteDb = new Map<string, UserState>();
+    remoteDb.set('user_A', {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [5],
+      attempts: [
+        {
+          id: 'phone-a-1',
+          createdAt: '2026-12-27T10:00:00.000Z',
+          mode: 'daily-sprint',
+          title: 'Phone A Sprint',
+          source: 'builtin',
+          durationSeconds: 90,
+          answers: [],
+        },
+      ],
+      updatedAt: '2026-12-27T10:05:00.000Z',
+    });
+
+    const pullRemote = vi.fn(async (uid: string) => ({
+      ok: true as const,
+      state: remoteDb.has(uid) ? remoteDb.get(uid)! : null,
+    }));
+    const pushRemote = vi.fn(async (uid: string, state: UserState) => {
+      remoteDb.set(uid, state);
+      return { ok: true as const, syncedAt: '2026-12-27T12:00:00.000Z' };
+    });
+
+    const pcStateA: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [1, 2],
+      attempts: [
+        {
+          id: 'pc-a-1',
+          createdAt: '2026-12-27T09:30:00.000Z',
+          mode: 'full-200',
+          title: 'PC A Exam',
+          source: 'builtin',
+          durationSeconds: 3000,
+          answers: [],
+        },
+      ],
+      updatedAt: '2026-12-27T10:06:00.000Z',
+    };
+
+    const mergedSave = await saveUserState(pcStateA, undefined, {
+      uid: 'user_A',
+      pullRemote,
+      pushRemote,
+    });
+    expect(mergedSave.syncMode).toBe('google');
+    expect(pullRemote).toHaveBeenCalledTimes(1);
+    expect(mergedSave.mergedState?.completedRoadmapDays).toEqual([1, 2, 5]);
+    expect(mergedSave.mergedState?.attempts.map((a) => a.id)).toEqual([
+      'pc-a-1',
+      'phone-a-1',
+    ]);
+    expect(remoteDb.get('user_A')?.attempts.map((a) => a.id)).toEqual([
+      'pc-a-1',
+      'phone-a-1',
+    ]);
+    expect(readLocalUserState('user_A').attempts.map((a) => a.id)).toEqual([
+      'pc-a-1',
+      'phone-a-1',
+    ]);
+
+    // overwriteRemote skips pull and replaces directly without resurrecting old remote attempts
+    const resetA: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [],
+      attempts: [],
+      updatedAt: '2026-12-27T11:00:00.000Z',
+    };
+    const overwritten = await saveUserState(resetA, undefined, {
+      uid: 'user_A',
+      overwriteRemote: true,
+      pullRemote,
+      pushRemote,
+    });
+    expect(overwritten.syncMode).toBe('google');
+    expect(pullRemote).toHaveBeenCalledTimes(1);
+    expect(remoteDb.get('user_A')?.attempts).toEqual([]);
+    expect(remoteDb.get('user_A')?.completedRoadmapDays).toEqual([]);
+  });
+
+  it('persists locally inside UID namespace and returns cloudError when Firestore push/pull fails offline', async () => {
+    const pullRemote = vi.fn(async () => ({
+      ok: false as const,
+      error: 'Mất kết nối Firestore.',
+    }));
+    const pushRemote = vi.fn(async () => ({
+      ok: false as const,
+      error: 'Không thể ghi lên Firestore.',
+    }));
+
+    const stateA: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [3, 4],
+      updatedAt: '2026-12-27T12:00:00.000Z',
+    };
+
+    const saveRes = await saveUserState(stateA, undefined, {
+      uid: 'user_A',
+      pullRemote: async () => ({ ok: true as const, state: null }),
+      pushRemote,
+    });
+    expect(saveRes.syncMode).toBe('local');
+    expect(saveRes.cloudError).toContain('Firestore');
+    expect(readLocalUserState('user_A').completedRoadmapDays).toEqual([3, 4]);
+    expect(readLocalUserState(null).completedRoadmapDays).toEqual([]);
+
+    const loadRes = await loadUserState(undefined, {
+      uid: 'user_A',
+      pullRemote,
+      pushRemote,
+    });
+    expect(loadRes.syncMode).toBe('local');
+    expect(loadRes.remoteExisted).toBe(false);
+    expect(loadRes.cloudError).toContain('Firestore');
+    expect(loadRes.state.completedRoadmapDays).toEqual([3, 4]);
   });
 });

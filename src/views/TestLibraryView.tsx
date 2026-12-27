@@ -174,13 +174,15 @@ export function TestLibraryView() {
   );
 
   const syncTitle =
-    syncMode === 'cloud' && !cloudError
-      ? 'Đã đồng bộ Đám mây'
-      : syncMode === 'lan'
-        ? 'Đã đồng bộ LAN'
-        : cloudError
-          ? 'Cần kiểm tra đồng bộ'
-          : 'Chế độ cục bộ';
+    syncMode === 'google' && !cloudError
+      ? 'Đã đồng bộ Google'
+      : syncMode === 'cloud' && !cloudError
+        ? 'Đã đồng bộ Đám mây'
+        : syncMode === 'lan'
+          ? 'Đã đồng bộ LAN'
+          : cloudError
+            ? 'Cần kiểm tra đồng bộ'
+            : 'Chế độ cục bộ';
 
   const quickTrapDrills = [
     {
@@ -704,7 +706,8 @@ export function TestLibraryView() {
                 <span
                   className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
                   style={
-                    (syncMode === 'cloud' && !cloudError) || syncMode === 'lan'
+                    ((syncMode === 'google' || syncMode === 'cloud') && !cloudError) ||
+                    syncMode === 'lan'
                       ? { backgroundColor: 'var(--ok-bg)', color: 'var(--ok-text)' }
                       : cloudError
                         ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-text)' }

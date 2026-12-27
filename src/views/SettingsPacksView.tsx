@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Copy,
   Download,
@@ -10,6 +13,7 @@ import {
   FileJson,
   FolderPlus,
   Layers,
+  LogOut,
   Moon,
   RefreshCw,
   RotateCcw,
@@ -23,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { buildPairingLink } from '../lib/cloudSync';
+import { FIRESTORE_SECURITY_RULES } from '../lib/firebaseSync';
 import { createCustomPackTemplate, validateCustomPack } from '../lib/packValidator';
 import { deleteCustomPack, saveCustomPack } from '../lib/storage';
 import type { CustomPack, UserState } from '../types/toeic';
@@ -30,6 +35,32 @@ import type { CustomPack, UserState } from '../types/toeic';
 const FONT_SIZES: readonly (15 | 17 | 19)[] = [15, 17, 19];
 const GITHUB_NEW_TOKEN_URL =
   'https://github.com/settings/tokens/new?scopes=gist&description=TOEIC%20700%20Studio%20Sync';
+const FIREBASE_CONSOLE_URL = 'https://console.firebase.google.com/';
+
+function GoogleMark({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+      fill="currentColor"
+    >
+      <path d="M21.805 10.023H12.2v3.955h5.52c-.238 1.275-.957 2.357-2.04 3.081v2.56h3.297c1.929-1.776 3.042-4.39 3.042-7.503 0-.71-.066-1.404-.214-2.093Z" />
+      <path d="M12.2 22c2.753 0 5.063-.913 6.751-2.473l-3.297-2.56c-.913.613-2.083.975-3.454.975-2.658 0-4.91-1.794-5.713-4.208H3.077v2.64A10.2 10.2 0 0 0 12.2 22Z" />
+      <path d="M6.487 13.734A6.135 6.135 0 0 1 6.166 11.8c0-.672.116-1.324.321-1.934v-2.64H3.077A10.2 10.2 0 0 0 2 11.8c0 1.646.394 3.204 1.077 4.574l3.41-2.64Z" />
+      <path d="M12.2 5.658c1.498 0 2.842.515 3.9 1.525l2.927-2.926C17.258 2.61 14.948 1.6 12.2 1.6a10.2 10.2 0 0 0-9.123 5.626l3.41 2.64c.803-2.414 3.055-4.208 5.713-4.208Z" />
+    </svg>
+  );
+}
+
+function getInitials(displayName: string | null, email: string | null): string {
+  const source = displayName?.trim() || email?.trim() || 'G';
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
 
 function formatSyncTime(iso: string | undefined): string {
   if (!iso) return 'Chưa đồng bộ';
@@ -209,6 +240,11 @@ export function SettingsPacksView() {
     syncMode,
     cloudConfig,
     cloudError,
+    authUser,
+    authBusy,
+    authError,
+    firebaseConfigSource,
+    googleLastSyncedAt,
     lanInfo,
     refreshPacks,
     setActiveTab,
@@ -220,7 +256,27 @@ export function SettingsPacksView() {
     connectCloud,
     syncCloudNow,
     disconnectCloud,
+    signInWithGoogle,
+    switchGoogleAccount,
+    signOutGoogle,
+    applyFirebaseConfigInput,
+    removeRuntimeFirebaseConfig,
   } = useApp();
+
+  // --- Section 0: Firebase Google Auth & Isolated Per-UID Storage ---
+  const [configOpen, setConfigOpen] = useState(firebaseConfigSource === 'none');
+  const [firebaseInput, setFirebaseInput] = useState('');
+  const [copiedRules, setCopiedRules] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const [firebaseBanner, setFirebaseBanner] = useState<{
+    tone: 'ok' | 'err';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [authUser?.uid, authUser?.photoURL]);
 
   // --- Section 1: Custom pack importer ---
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
@@ -518,6 +574,67 @@ export function SettingsPacksView() {
     }
   };
 
+  const handleCopyRules = async () => {
+    try {
+      await copyTextToClipboard(FIRESTORE_SECURITY_RULES);
+      setCopiedRules(true);
+      window.setTimeout(() => setCopiedRules(false), 2000);
+    } catch {
+      setFirebaseBanner({
+        tone: 'err',
+        message: 'Không thể sao chép tự động. Vui lòng bôi đen đoạn Security Rules và sao chép thủ công.',
+      });
+    }
+  };
+
+  const handleSaveFirebaseConfig = () => {
+    setFirebaseBanner(null);
+    const result = applyFirebaseConfigInput(firebaseInput);
+    if (!result.ok) {
+      setFirebaseBanner({
+        tone: 'err',
+        message: result.error ?? 'Cấu hình Firebase không hợp lệ.',
+      });
+      return;
+    }
+    setFirebaseInput('');
+    setConfigOpen(false);
+    setFirebaseBanner({
+      tone: 'ok',
+      message: 'Đã lưu cấu hình Firebase và kích hoạt Đăng nhập Google ngay lập tức!',
+    });
+  };
+
+  const handleRemoveFirebaseConfig = async () => {
+    await removeRuntimeFirebaseConfig();
+    setConfigOpen(true);
+    setFirebaseBanner({
+      tone: 'ok',
+      message: 'Đã xóa cấu hình Firebase cục bộ khỏi trình duyệt này.',
+    });
+  };
+
+  const handleGoogleSyncNow = async () => {
+    setSyncingGoogle(true);
+    setFirebaseBanner(null);
+    try {
+      const result = await syncCloudNow();
+      if (result.ok) {
+        setFirebaseBanner({
+          tone: 'ok',
+          message: 'Đã đồng bộ dữ liệu riêng của tài khoản Gmail với Firestore thành công!',
+        });
+      } else {
+        setFirebaseBanner({
+          tone: 'err',
+          message: result.error ?? 'Không thể đồng bộ Firestore lúc này.',
+        });
+      }
+    } finally {
+      setSyncingGoogle(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -526,9 +643,358 @@ export function SettingsPacksView() {
           Cài đặt &amp; Nạp đề
         </h1>
         <p className="text-[13.5px] text-[var(--muted)]">
-          Nạp thêm bộ đề TOEIC ngoài kèm MP3/ảnh, kết nối đồng bộ điện thoại qua Wi-Fi LAN và sao lưu tiến độ học.
+          Đăng nhập Gmail để lưu bộ nhớ riêng từng tài khoản, nạp thêm bộ đề TOEIC ngoài kèm MP3/ảnh và sao lưu tiến độ học.
         </p>
       </div>
+
+      {/* ================================================================= */}
+      {/* SECTION 0: GMAIL SIGN-IN & ISOLATED PER-ACCOUNT STORAGE (FIREBASE)*/}
+      {/* ================================================================= */}
+      <section
+        id="firebase-auth-settings"
+        className="scroll-mt-20 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <GoogleMark className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-[16px] font-bold text-[var(--ink)]">
+                Tài khoản Gmail &amp; Bộ nhớ riêng (Firebase)
+              </h2>
+              <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                Mỗi tài khoản Gmail có bộ nhớ đám mây và bộ nhớ cục bộ hoàn toàn tách biệt — đăng nhập trên điện thoại hay máy công ty là thấy ngay tiến độ của riêng bạn.
+              </p>
+            </div>
+          </div>
+
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold"
+            style={
+              authUser && syncMode === 'google' && !cloudError
+                ? { backgroundColor: 'var(--ok-bg)', color: 'var(--ok-text)' }
+                : authUser && cloudError
+                  ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-text)' }
+                  : firebaseConfigSource !== 'none'
+                    ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
+                    : { backgroundColor: 'var(--surface-subtle)', color: 'var(--muted)' }
+            }
+          >
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full"
+              style={{
+                backgroundColor:
+                  authUser && syncMode === 'google' && !cloudError
+                    ? 'var(--ok-text)'
+                    : authUser && cloudError
+                      ? 'var(--warn-text)'
+                      : firebaseConfigSource !== 'none'
+                        ? 'var(--accent)'
+                        : 'var(--muted)',
+              }}
+            />
+            {authUser
+              ? cloudError
+                ? 'Cần kiểm tra Firestore'
+                : 'Bộ nhớ riêng • Đã đồng bộ'
+              : firebaseConfigSource !== 'none'
+                ? 'Sẵn sàng đăng nhập Google'
+                : 'Chưa cấu hình Firebase'}
+          </span>
+        </div>
+
+        {/* Active Signed-In Account Card */}
+        {authUser && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+              {authUser.photoURL && !avatarFailed ? (
+                  <img
+                    src={authUser.photoURL}
+                    alt={authUser.displayName ?? authUser.email ?? 'Google avatar'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="h-12 w-12 shrink-0 rounded-full border border-[var(--border)] object-cover"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] font-score text-[15px] font-bold text-[var(--accent-ink)]"
+                  >
+                    {getInitials(authUser.displayName, authUser.email)}
+                  </span>
+                )}
+                <div className="min-w-0 space-y-0.5">
+                  <div className="truncate text-[14.5px] font-bold text-[var(--ink)]">
+                    {authUser.displayName || authUser.email || 'Tài khoản Google'}
+                  </div>
+                  {authUser.email && (
+                    <div className="truncate font-score text-[12px] text-[var(--muted)]">
+                      {authUser.email}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-score text-[11.5px] text-[var(--muted)]">
+                    <span className="truncate">Đường dẫn riêng: users/{authUser.uid}</span>
+                    <span>•</span>
+                    <span>Đồng bộ: {formatSyncTime(googleLastSyncedAt ?? undefined)}</span>
+                  </div>
+                </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={syncingGoogle}
+                onClick={() => {
+                  void handleGoogleSyncNow();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${syncingGoogle ? 'animate-spin' : ''}`}
+                  strokeWidth={2}
+                />
+                {syncingGoogle ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
+              </button>
+
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => {
+                  void switchGoogleAccount();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] disabled:opacity-50 cursor-pointer"
+              >
+                <ArrowLeftRight className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+                Đổi tài khoản Gmail
+              </button>
+
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => {
+                  void signOutGoogle();
+                }}
+                style={{
+                  borderColor: 'var(--err-border)',
+                  color: 'var(--err-text)',
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold transition-colors hover:bg-[var(--err-bg)] disabled:opacity-50 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" strokeWidth={2} />
+                Đăng xuất
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Configured & Signed-Out CTA */}
+        {!authUser && firebaseConfigSource !== 'none' && (
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+              Đã kích hoạt cấu hình Firebase ({firebaseConfigSource === 'baked' ? 'tích hợp sẵn' : 'lưu cục bộ'}). Bấm nút bên phải để chọn tài khoản Gmail và tách riêng toàn bộ tiến độ học.
+            </p>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => {
+                void signInWithGoogle();
+              }}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 py-2.5 text-[13.5px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+            >
+              <GoogleMark className="h-4 w-4" />
+              {authBusy ? 'Đang mở đăng nhập...' : 'Đăng nhập bằng Google (Gmail)'}
+            </button>
+          </div>
+        )}
+
+        {/* Collapsible Toggle when Already Configured */}
+        {firebaseConfigSource !== 'none' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+            <button
+              type="button"
+              onClick={() => setConfigOpen((prev) => !prev)}
+              aria-expanded={configOpen}
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              {configOpen ? (
+                <ChevronUp className="h-4 w-4" strokeWidth={2} />
+              ) : (
+                <ChevronDown className="h-4 w-4" strokeWidth={2} />
+              )}
+              Cấu hình Firebase ({firebaseConfigSource === 'baked' ? 'mặc định' : 'runtime'})
+            </button>
+            {firebaseConfigSource === 'runtime' && (
+              <button
+                type="button"
+                onClick={() => {
+                  void handleRemoveFirebaseConfig();
+                }}
+                className="text-[12px] font-semibold hover:underline cursor-pointer"
+                style={{ color: 'var(--err-text)' }}
+              >
+                Xóa cấu hình cục bộ
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 4-Step Setup & Smart Paste Panel */}
+        {(firebaseConfigSource === 'none' || configOpen) && (
+          <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5">
+            <ol className="space-y-2.5 text-[13px] leading-relaxed text-[var(--ink)]">
+              <li className="flex gap-2.5">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] font-score text-[11px] font-bold text-[var(--accent)] mt-0.5">
+                  1
+                </span>
+                <span>
+                  Vào{' '}
+                  <a
+                    href={FIREBASE_CONSOLE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    console.firebase.google.com
+                    <ExternalLink className="h-3 w-3" strokeWidth={2} />
+                  </a>{' '}
+                  → Tạo dự án miễn phí (không cần thẻ thanh toán).
+                </span>
+              </li>
+              <li className="flex gap-2.5">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] font-score text-[11px] font-bold text-[var(--accent)] mt-0.5">
+                  2
+                </span>
+                <span>
+                  Vào <strong>Authentication → Sign-in method → Bật Google</strong> và thêm tên miền{' '}
+                  <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-score text-[12px] text-[var(--ink)]">
+                    iris126-vne.github.io
+                  </code>{' '}
+                  vào <strong>Authentication → Settings → Authorized domains</strong>.
+                </span>
+              </li>
+              <li className="flex gap-2.5">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] font-score text-[11px] font-bold text-[var(--accent)] mt-0.5">
+                  3
+                </span>
+                <span>
+                  Vào <strong>Firestore Database → Create database (Production mode)</strong> → dán bộ <strong>Security Rules</strong> bên dưới để khóa chặt mỗi Gmail chỉ đọc/ghi dữ liệu của chính mình!
+                </span>
+              </li>
+              <li className="flex gap-2.5">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] font-score text-[11px] font-bold text-[var(--accent)] mt-0.5">
+                  4
+                </span>
+                <span>
+                  Vào <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong> → sao chép đoạn{' '}
+                  <code className="rounded bg-[var(--surface-subtle)] px-1 py-0.5 font-score text-[12px] text-[var(--ink)]">
+                    firebaseConfig
+                  </code>{' '}
+                  dán vào ô bên dưới (chấp nhận cả đoạn JS lẫn JSON!) rồi bấm <strong>Lưu cấu hình Firebase</strong>.
+                </span>
+              </li>
+            </ol>
+
+            {/* Copyable Firestore Security Rules */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-bold text-[var(--ink)]">
+                  Firestore Security Rules (bắt buộc để cách ly từng Gmail)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyRules();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+                >
+                  {copiedRules ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" style={{ color: 'var(--ok-text)' }} strokeWidth={2.2} />
+                      Đã sao chép
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+                      Sao chép Rules
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 font-score text-[11.5px] leading-relaxed text-[var(--ink)]">
+                <code>{FIRESTORE_SECURITY_RULES}</code>
+              </pre>
+            </div>
+
+            {/* Smart Paste Textarea */}
+            <div className="space-y-2">
+              <label
+                htmlFor="firebase-config-textarea"
+                className="block text-[12.5px] font-bold text-[var(--ink)]"
+              >
+                Dán firebaseConfig (JS snippet hoặc JSON)
+              </label>
+              <textarea
+                id="firebase-config-textarea"
+                rows={6}
+                value={firebaseInput}
+                onChange={(e) => setFirebaseInput(e.target.value)}
+                placeholder={`const firebaseConfig = {\n  apiKey: "...",\n  authDomain: "your-app.firebaseapp.com",\n  projectId: "your-app",\n  appId: "1:123456:web:abcdef"\n};`}
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 font-score text-[12px] leading-relaxed text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSaveFirebaseConfig}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+                >
+                  <ShieldCheck className="h-4 w-4" strokeWidth={2} />
+                  Lưu cấu hình Firebase
+                </button>
+                {firebaseConfigSource === 'runtime' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleRemoveFirebaseConfig();
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-semibold hover:bg-[var(--err-bg)] cursor-pointer"
+                    style={{ color: 'var(--err-text)' }}
+                  >
+                    Xóa cấu hình cục bộ
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {(firebaseBanner || authError || (authUser && cloudError)) && (
+          <div
+            className="flex items-start gap-2 rounded-xl border px-4 py-3 text-[13px]"
+            style={
+              firebaseBanner?.tone === 'ok' && !authError && !(authUser && cloudError)
+                ? {
+                    backgroundColor: 'var(--ok-bg)',
+                    borderColor: 'var(--ok-border)',
+                    color: 'var(--ok-text)',
+                  }
+                : {
+                    backgroundColor: 'var(--err-bg)',
+                    borderColor: 'var(--err-border)',
+                    color: 'var(--err-text)',
+                  }
+            }
+          >
+            {firebaseBanner?.tone === 'ok' && !authError && !(authUser && cloudError) ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+            )}
+            <span>{authError ?? (authUser ? cloudError : null) ?? firebaseBanner?.message}</span>
+          </div>
+        )}
+      </section>
 
       {/* ================================================================= */}
       {/* SECTION 1: CUSTOM PACK IMPORTER                                   */}
@@ -850,7 +1316,7 @@ export function SettingsPacksView() {
             </div>
             <div>
               <h2 className="text-[16px] font-bold text-[var(--ink)]">
-                Đồng bộ Đám mây (GitHub Gist — PC ↔ Điện thoại 4G)
+                Tùy chọn thay thế: Đồng bộ qua GitHub Gist
               </h2>
               <p className="mt-0.5 text-[13px] text-[var(--muted)]">
                 Học trên máy tính hay ngoài đường bằng 4G đều tự đồng bộ tiến độ, sổ lỗi và thẻ SRS qua Private Gist riêng tư của bạn.
@@ -1093,13 +1559,17 @@ export function SettingsPacksView() {
                     : 'var(--muted)',
               }}
             />
-            {syncMode === 'cloud'
+            {syncMode === 'google'
               ? lanInfo
-                ? 'Đám mây chính · LAN sẵn sàng'
-                : 'Đang dùng Đám mây (bản web tĩnh)'
-              : syncMode === 'lan'
-                ? 'Đang đồng bộ LAN qua server.mjs'
-                : 'Chế độ cục bộ localStorage'}
+                ? 'Google riêng · LAN sẵn sàng'
+                : 'Đang dùng Google Firestore (tài khoản riêng)'
+              : syncMode === 'cloud'
+                ? lanInfo
+                  ? 'Đám mây chính · LAN sẵn sàng'
+                  : 'Đang dùng Đám mây (bản web tĩnh)'
+                : syncMode === 'lan'
+                  ? 'Đang đồng bộ LAN qua server.mjs'
+                  : 'Chế độ cục bộ localStorage'}
           </span>
         </div>
 

@@ -12,6 +12,11 @@ import {
   saveCloudConfig,
 } from './cloudSync';
 import {
+  hasMeaningfulProgress,
+  pullFirestoreUserState,
+  pushFirestoreUserState,
+} from './firebaseSync';
+import {
   createDefaultUserState,
   mergeUserStates,
   normalizeUserState,
@@ -19,10 +24,14 @@ import {
 
 export { createDefaultUserState };
 
-export type SyncMode = 'cloud' | 'lan' | 'local';
+export type SyncMode = 'google' | 'cloud' | 'lan' | 'local';
 
 export const STORAGE_KEY = 'toeic700_state_v1';
 const PACKS_CACHE_KEY = 'toeic700_custom_packs_v1';
+
+export function getStateStorageKey(uid?: string | null): string {
+  return uid ? `toeic700_state_v1_u_${uid}` : STORAGE_KEY;
+}
 
 function getStorage(): Storage | null {
   try {
@@ -77,9 +86,98 @@ function getFetch(fetchImpl?: typeof fetch): typeof fetch | null {
   return typeof fn === 'function' ? fn : null;
 }
 
+export function readLocalUserState(uid?: string | null): UserState {
+  return normalizeUserState(readJsonStorage<unknown>(getStateStorageKey(uid)));
+}
+
+export function writeLocalUserState(state: UserState, uid?: string | null): void {
+  writeJsonStorage(getStateStorageKey(uid), normalizeUserState(state));
+}
+
+export type RemotePullFn = (
+  uid: string,
+) => Promise<{ ok: true; state: UserState | null } | { ok: false; error: string }>;
+
+export type RemotePushFn = (
+  uid: string,
+  state: UserState,
+  email?: string | null,
+) => Promise<{ ok: true; syncedAt: string } | { ok: false; error: string }>;
+
+export type LoadUserStateOptions = {
+  uid?: string | null;
+  email?: string | null;
+  pullRemote?: RemotePullFn;
+  pushRemote?: RemotePushFn;
+};
+
+export type SaveUserStateOptions = {
+  overwriteRemote?: boolean;
+  uid?: string | null;
+  email?: string | null;
+  pullRemote?: RemotePullFn;
+  pushRemote?: RemotePushFn;
+};
+
 export async function loadUserState(
   fetchImpl?: typeof fetch,
-): Promise<{ state: UserState; syncMode: SyncMode; cloudError?: string }> {
+  options?: LoadUserStateOptions,
+): Promise<{
+  state: UserState;
+  syncMode: SyncMode;
+  cloudError?: string;
+  remoteExisted?: boolean;
+}> {
+  const uid = options?.uid ? options.uid.trim() : '';
+  if (uid) {
+    const localUidState = readLocalUserState(uid);
+    const pullFn = options?.pullRemote ?? pullFirestoreUserState;
+    const pushFn = options?.pushRemote ?? pushFirestoreUserState;
+
+    const pulled = await pullFn(uid);
+    if (!pulled.ok) {
+      return {
+        state: localUidState,
+        syncMode: 'local',
+        cloudError: pulled.error,
+        remoteExisted: false,
+      };
+    }
+
+    if (pulled.state !== null) {
+      const merged = mergeUserStates(localUidState, pulled.state);
+      writeLocalUserState(merged, uid);
+
+      if (stableStringify(merged) !== stableStringify(pulled.state)) {
+        const pushed = await pushFn(uid, merged, options?.email);
+        if (!pushed.ok) {
+          return {
+            state: merged,
+            syncMode: 'google',
+            cloudError: pushed.error,
+            remoteExisted: true,
+          };
+        }
+      }
+
+      return { state: merged, syncMode: 'google', remoteExisted: true };
+    }
+
+    if (hasMeaningfulProgress(localUidState)) {
+      const pushed = await pushFn(uid, localUidState, options?.email);
+      if (!pushed.ok) {
+        return {
+          state: localUidState,
+          syncMode: 'google',
+          cloudError: pushed.error,
+          remoteExisted: false,
+        };
+      }
+    }
+
+    return { state: localUidState, syncMode: 'google', remoteExisted: false };
+  }
+
   const fetchFn = getFetch(fetchImpl);
   let baseState: UserState | null = null;
   let baseMode: 'lan' | 'local' = 'local';
@@ -150,9 +248,49 @@ export async function loadUserState(
 export async function saveUserState(
   state: UserState,
   fetchImpl?: typeof fetch,
-  options?: { overwriteRemote?: boolean },
+  options?: SaveUserStateOptions,
 ): Promise<{ syncMode: SyncMode; mergedState?: UserState; cloudError?: string }> {
   const normalized = normalizeUserState(state);
+  const uid = options?.uid ? options.uid.trim() : '';
+
+  if (uid) {
+    writeLocalUserState(normalized, uid);
+    const pullFn = options?.pullRemote ?? pullFirestoreUserState;
+    const pushFn = options?.pushRemote ?? pushFirestoreUserState;
+
+    let stateToPush = normalized;
+    let mergedState: UserState | undefined;
+
+    if (!options?.overwriteRemote) {
+      const pulled = await pullFn(uid);
+      if (!pulled.ok) {
+        return {
+          syncMode: 'local',
+          cloudError: pulled.error,
+        };
+      }
+      if (pulled.state !== null) {
+        stateToPush = mergeUserStates(normalized, pulled.state);
+        mergedState = stateToPush;
+        writeLocalUserState(stateToPush, uid);
+      }
+    }
+
+    const pushed = await pushFn(uid, stateToPush, options?.email);
+    if (pushed.ok) {
+      return {
+        syncMode: 'google',
+        ...(mergedState ? { mergedState } : {}),
+      };
+    }
+
+    return {
+      syncMode: 'local',
+      ...(mergedState ? { mergedState } : {}),
+      cloudError: pushed.error,
+    };
+  }
+
   writeJsonStorage(STORAGE_KEY, normalized);
 
   let lanOk = false;
