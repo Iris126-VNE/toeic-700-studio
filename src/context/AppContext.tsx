@@ -787,9 +787,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const nextCards = (prev.customSrsCards ?? []).filter((c) => c.id !== cardId);
         const nextSrs = { ...prev.srs };
         delete nextSrs[cardId];
+        const nextTombstones = {
+          ...(prev.deletedCustomSrsCardIds ?? {}),
+          [cardId]: nowIso,
+        };
         return {
           ...prev,
           customSrsCards: nextCards.length > 0 ? nextCards : undefined,
+          deletedCustomSrsCardIds: nextTombstones,
           srs: nextSrs,
           updatedAt: nowIso,
         };

@@ -875,7 +875,7 @@ export function SessionRunner({ session, initialDraft }: SessionRunnerProps) {
 
   // Auto-advance countdown (5s Part 1/2, 8s Part 3/4) after audio completes in IIG Listening.
   // Pauses cleanly whenever Exit/Submit confirmation modal is open so single-pass audio isn't consumed behind a dialog.
-  const isIigModalOpen = confirmExitOpen || confirmSubmitOpen;
+  const isIigModalOpen = confirmExitOpen || confirmSubmitOpen || shortcutsModalOpen;
   const isAutoAdvancing = autoAdvanceRemaining !== null && autoAdvanceRemaining > 0;
   useEffect(() => {
     if (!isIigListeningActive || !isAutoAdvancing || isIigModalOpen) return;
@@ -3401,12 +3401,16 @@ export function SessionRunner({ session, initialDraft }: SessionRunnerProps) {
         </div>
       </main>
 
-      {/* Instant Selection Word Helper (strictly OFF during active IIG CBT exams!) */}
+      {/* Instant Selection Word Helper (strictly OFF during active IIG CBT exams; no paraphrase spoilers before answer!) */}
       <SelectionWordPopover
         containerRef={workspaceRef}
         enabled={!isIigCbt || isReviewMode}
         currentPart={part}
-        paraphrasePairs={currentScreen.questions.flatMap((q) => q.paraphrasePairs ?? [])}
+        paraphrasePairs={currentScreen.questions.flatMap((q) =>
+          isReviewMode || (session.immediateFeedback && Boolean(answers[q.id]))
+            ? (q.paraphrasePairs ?? [])
+            : [],
+        )}
       />
 
       {/* Sticky Footer Navigation */}

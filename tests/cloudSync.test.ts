@@ -301,6 +301,55 @@ describe('mergeUserStates', () => {
       'dời lịch sang ngày khác',
     );
   });
+
+  it('prevents deleted custom flashcards from resurrecting when merging with remote snapshot', () => {
+    const deletedCard: SrsCard = {
+      id: 'custom_del_1',
+      category: 'collocation',
+      front: 'subject to approval',
+      back: 'pending authorization',
+      vnMeaning: 'tùy thuộc vào phê duyệt',
+      exampleEn: 'The budget is subject to approval.',
+      partFocus: [5, 7],
+    };
+    const keptCard: SrsCard = {
+      id: 'custom_keep_1',
+      category: 'paraphrase',
+      front: 'relocate',
+      back: 'move to a new site',
+      vnMeaning: 'chuyển địa điểm',
+      exampleEn: 'The firm will relocate next spring.',
+      partFocus: [3, 7],
+    };
+
+    const localDeleted = makeState({
+      customSrsCards: [keptCard],
+      deletedCustomSrsCardIds: {
+        custom_del_1: '2026-12-27T12:00:00.000Z',
+      },
+      updatedAt: '2026-12-27T12:00:00.000Z',
+    });
+
+    const remoteStale = makeState({
+      customSrsCards: [deletedCard, keptCard],
+      deletedCustomSrsCardIds: {
+        custom_old_del: '2026-12-20T09:00:00.000Z',
+      },
+      updatedAt: '2026-12-26T12:00:00.000Z',
+    });
+
+    const merged = mergeUserStates(localDeleted, remoteStale);
+    expect(merged.customSrsCards?.map((c) => c.id)).toEqual(['custom_keep_1']);
+    expect(merged.deletedCustomSrsCardIds).toEqual({
+      custom_del_1: '2026-12-27T12:00:00.000Z',
+      custom_old_del: '2026-12-20T09:00:00.000Z',
+    });
+
+    // Reverse order (stale remote as local, newer tombstone on remote)
+    const mergedReverse = mergeUserStates(remoteStale, localDeleted);
+    expect(mergedReverse.customSrsCards?.map((c) => c.id)).toEqual(['custom_keep_1']);
+    expect(mergedReverse.deletedCustomSrsCardIds?.custom_del_1).toBe('2026-12-27T12:00:00.000Z');
+  });
 });
 
 describe('cloudSync', () => {

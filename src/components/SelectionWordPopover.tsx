@@ -14,6 +14,7 @@ export interface SelectionWordPopoverProps {
 
 type InstantMatch = {
   equivalent: string;
+  saveBack: string;
   vnMeaning?: string;
   exampleEn?: string;
   category: 'paraphrase' | 'collocation';
@@ -51,8 +52,10 @@ function findInstantMatch(
   );
   if (exactCard) {
     const isFront = exactCard.front.toLowerCase() === needle;
+    const eq = isFront ? exactCard.back : exactCard.front;
     return {
-      equivalent: isFront ? exactCard.back : exactCard.front,
+      equivalent: eq,
+      saveBack: eq,
       vnMeaning: exactCard.vnMeaning,
       exampleEn: exactCard.exampleEn,
       category: exactCard.category,
@@ -60,16 +63,20 @@ function findInstantMatch(
     };
   }
 
-  // 2. Match inside current question's paraphrasePairs
-  const exactPair = extraPairs.find(
-    (p) =>
-      p.source.toLowerCase().includes(needle) ||
-      p.target.toLowerCase().includes(needle),
-  );
+  // 2. Match inside revealed question's paraphrasePairs (exact match or >= 4 chars substring to avoid noisy 2-char hits)
+  const exactPair = extraPairs.find((p) => {
+    const src = p.source.trim().toLowerCase();
+    const tgt = p.target.trim().toLowerCase();
+    if (src === needle || tgt === needle) return true;
+    return needle.length >= 4 && (src.includes(needle) || tgt.includes(needle));
+  });
   if (exactPair) {
-    const matchSource = exactPair.source.toLowerCase().includes(needle);
+    const src = exactPair.source.trim().toLowerCase();
+    const matchSource = src === needle || (needle.length >= 4 && src.includes(needle));
+    const eq = matchSource ? exactPair.target : exactPair.source;
     return {
-      equivalent: matchSource ? exactPair.target : exactPair.source,
+      equivalent: eq,
+      saveBack: eq,
       category: 'paraphrase',
       sourceLabel: 'Paraphrase câu hiện tại',
     };
@@ -85,6 +92,7 @@ function findInstantMatch(
     if (partialCard) {
       return {
         equivalent: `${partialCard.front} ⇄ ${partialCard.back}`,
+        saveBack: partialCard.back,
         vnMeaning: partialCard.vnMeaning,
         exampleEn: partialCard.exampleEn,
         category: partialCard.category,
@@ -181,30 +189,40 @@ export function SelectionWordPopover({
       setSaveFormOpen(false);
     };
 
+    const dismiss = () => {
+      setSelectedPhrase(null);
+      setSaveFormOpen(false);
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSelectedPhrase(null);
-        setSaveFormOpen(false);
-      }
+      if (event.key === 'Escape') dismiss();
+    };
+
+    const onScroll = () => {
+      if (!saveFormOpen) dismiss();
     };
 
     document.addEventListener('mouseup', scheduleRead);
     document.addEventListener('touchend', scheduleRead);
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', dismiss);
     return () => {
       if (timer) clearTimeout(timer);
       document.removeEventListener('mouseup', scheduleRead);
       document.removeEventListener('touchend', scheduleRead);
       document.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', dismiss);
     };
-  }, [enabled, containerRef]);
+  }, [enabled, containerRef, saveFormOpen]);
 
   if (!enabled || !selectedPhrase) return null;
 
   const openQuickSave = () => {
-    setBackInput(match?.equivalent ?? '');
+    setBackInput(match?.saveBack ?? '');
     setMeaningInput(match?.vnMeaning ?? '');
     setSaveFormOpen(true);
   };

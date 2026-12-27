@@ -28,6 +28,7 @@ const MIME_TYPES = {
   '.ogg': 'audio/ogg',
   '.m4a': 'audio/mp4',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
 };
 

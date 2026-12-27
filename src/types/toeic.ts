@@ -289,5 +289,6 @@ export type UserState = {
   mistakes: Record<string, MistakeEntry>;
   srs: Record<string, SrsCardState>;
   customSrsCards?: SrsCard[];
+  deletedCustomSrsCardIds?: Record<string, string>;
   updatedAt: string;
 };

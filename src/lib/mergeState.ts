@@ -48,6 +48,17 @@ function normalizeCustomSrsCards(raw: unknown): SrsCard[] {
   return result;
 }
 
+function normalizeTombstones(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [id, ts] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof id === 'string' && id.trim() && typeof ts === 'string' && ts.trim()) {
+      result[id.trim()] = ts.trim();
+    }
+  }
+  return result;
+}
+
 export function createDefaultUserState(): UserState {
   return {
     version: 1,
@@ -75,6 +86,7 @@ export function normalizeUserState(raw: unknown): UserState {
       : fallback.fontSize;
 
   const customSrsCards = normalizeCustomSrsCards(obj.customSrsCards);
+  const deletedCustomSrsCardIds = normalizeTombstones(obj.deletedCustomSrsCardIds);
 
   return {
     version: 1,
@@ -95,6 +107,7 @@ export function normalizeUserState(raw: unknown): UserState {
         ? obj.srs
         : {},
     ...(customSrsCards.length > 0 ? { customSrsCards } : {}),
+    ...(Object.keys(deletedCustomSrsCardIds).length > 0 ? { deletedCustomSrsCardIds } : {}),
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
   };
 }
@@ -222,12 +235,34 @@ export function mergeUserStates(localInput: UserState, remoteInput: UserState): 
   const remoteIsNewer = compareIso(remote.updatedAt, local.updatedAt) > 0;
   const prefSource = remoteIsNewer ? remote : local;
 
-  // Union custom personal flashcards by id; newer snapshot wins on conflicting metadata.
+  // Merge deletion tombstones (max ISO timestamp per ID) so deleted custom cards never resurrect on sync.
+  const deletedCustomSrsCardIds: Record<string, string> = {};
+  const localTombstones = local.deletedCustomSrsCardIds ?? {};
+  const remoteTombstones = remote.deletedCustomSrsCardIds ?? {};
+  const tombstoneKeys = new Set([
+    ...Object.keys(localTombstones),
+    ...Object.keys(remoteTombstones),
+  ]);
+  for (const id of tombstoneKeys) {
+    const l = localTombstones[id];
+    const r = remoteTombstones[id];
+    if (l && r) {
+      deletedCustomSrsCardIds[id] = compareIso(r, l) > 0 ? r : l;
+    } else if (l) {
+      deletedCustomSrsCardIds[id] = l;
+    } else if (r) {
+      deletedCustomSrsCardIds[id] = r;
+    }
+  }
+
+  // Union custom personal flashcards by id; newer snapshot wins on conflicting metadata; exclude tombstoned IDs.
   const customCardMap = new Map<string, SrsCard>();
   for (const card of local.customSrsCards ?? []) {
+    if (deletedCustomSrsCardIds[card.id]) continue;
     customCardMap.set(card.id, card);
   }
   for (const card of remote.customSrsCards ?? []) {
+    if (deletedCustomSrsCardIds[card.id]) continue;
     const existing = customCardMap.get(card.id);
     if (!existing || remoteIsNewer) {
       customCardMap.set(card.id, card);
@@ -246,6 +281,7 @@ export function mergeUserStates(localInput: UserState, remoteInput: UserState): 
     mistakes,
     srs,
     ...(mergedCustomCards.length > 0 ? { customSrsCards: mergedCustomCards } : {}),
+    ...(Object.keys(deletedCustomSrsCardIds).length > 0 ? { deletedCustomSrsCardIds } : {}),
     updatedAt: prefSource.updatedAt,
   };
 }

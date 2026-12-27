@@ -254,6 +254,25 @@ export function validateBackupState(raw: unknown): {
     }
   }
 
+  let validatedTombstones: Record<string, string> | undefined;
+  if (raw.deletedCustomSrsCardIds !== undefined) {
+    if (!isPlainObject(raw.deletedCustomSrsCardIds)) {
+      return {
+        valid: false,
+        error: 'Trường "deletedCustomSrsCardIds" phải là một object hợp lệ.',
+      };
+    }
+    const cleanTombstones: Record<string, string> = {};
+    for (const [id, ts] of Object.entries(raw.deletedCustomSrsCardIds)) {
+      if (id.trim() && typeof ts === 'string' && ts.trim()) {
+        cleanTombstones[id.trim()] = ts.trim();
+      }
+    }
+    if (Object.keys(cleanTombstones).length > 0) {
+      validatedTombstones = cleanTombstones;
+    }
+  }
+
   return {
     valid: true,
     state: {
@@ -269,6 +288,7 @@ export function validateBackupState(raw: unknown): {
       mistakes: raw.mistakes as UserState['mistakes'],
       srs: raw.srs as UserState['srs'],
       ...(validatedCustomCards ? { customSrsCards: validatedCustomCards } : {}),
+      ...(validatedTombstones ? { deletedCustomSrsCardIds: validatedTombstones } : {}),
       updatedAt:
         typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
           ? raw.updatedAt

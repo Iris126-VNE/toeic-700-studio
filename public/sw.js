@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'toeic700-sw-v1';
+const CACHE_VERSION = 'toeic700-sw-v2';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -55,15 +55,30 @@ function isCacheFirstAsset(url) {
   return (
     url.pathname.includes('/assets/') ||
     url.pathname.includes('/audio/') ||
-    url.pathname.includes('/images/') ||
+    url.pathname.includes('/images/')
+  );
+}
+
+function isNetworkFirstMetaAsset(url) {
+  return (
     url.pathname.endsWith('/icon.svg') ||
     url.pathname.endsWith('/manifest.webmanifest')
   );
 }
 
+function safeCachePut(request, response) {
+  const copy = response.clone();
+  void caches
+    .open(CACHE_VERSION)
+    .then((cache) => cache.put(request, copy))
+    .catch(() => {});
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  // Never intercept Range requests so Safari/iOS & Chrome MP3 seeking get proper 206 Partial Content.
+  if (request.headers.has('range')) return;
 
   let url;
   try {
@@ -78,21 +93,30 @@ self.addEventListener('fetch', (event) => {
   const accept = request.headers.get('accept') || '';
   const isHtmlRequest = request.mode === 'navigate' || accept.includes('text/html');
 
-  // Network-First for HTML navigations so deploys propagate immediately.
-  if (isHtmlRequest) {
+  // Network-First for HTML navigations and unhashed PWA metadata so updates propagate immediately.
+  if (isHtmlRequest || isNetworkFirstMetaAsset(url)) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            void caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          if (
+            response &&
+            response.ok &&
+            response.status === 200 &&
+            !response.redirected &&
+            response.type === 'basic'
+          ) {
+            safeCachePut(request, response);
           }
           return response;
         })
         .catch(() =>
-          caches
-            .match(request)
-            .then((cached) => cached || caches.match('./index.html') || caches.match('./')),
+          caches.match(request).then((cached) => {
+            if (cached) return cached;
+            if (isHtmlRequest) {
+              return caches.match('./index.html').then((idx) => idx || caches.match('./'));
+            }
+            return undefined;
+          }),
         ),
     );
     return;
@@ -104,9 +128,14 @@ self.addEventListener('fetch', (event) => {
       caches.match(request).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
-          if (response && response.ok && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            void caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          if (
+            response &&
+            response.ok &&
+            response.status === 200 &&
+            !response.redirected &&
+            response.type === 'basic'
+          ) {
+            safeCachePut(request, response);
           }
           return response;
         });
