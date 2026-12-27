@@ -150,7 +150,8 @@ export async function loadUserState(
 export async function saveUserState(
   state: UserState,
   fetchImpl?: typeof fetch,
-): Promise<{ syncMode: SyncMode; cloudError?: string }> {
+  options?: { overwriteRemote?: boolean },
+): Promise<{ syncMode: SyncMode; mergedState?: UserState; cloudError?: string }> {
   const normalized = normalizeUserState(state);
   writeJsonStorage(STORAGE_KEY, normalized);
 
@@ -173,13 +174,45 @@ export async function saveUserState(
 
   const cloudConfig = loadCloudConfig();
   if (cloudConfig) {
-    const pushed = await pushCloudState(cloudConfig, normalized, fetchImpl);
+    let stateToPush = normalized;
+    let mergedState: UserState | undefined;
+
+    if (!options?.overwriteRemote) {
+      const pulled = await pullCloudState(cloudConfig, fetchImpl);
+      if (!pulled.ok) {
+        return {
+          syncMode: lanOk ? 'lan' : 'local',
+          cloudError: pulled.error,
+        };
+      }
+      stateToPush = mergeUserStates(normalized, pulled.state);
+      mergedState = stateToPush;
+      writeJsonStorage(STORAGE_KEY, stateToPush);
+
+      if (lanOk && fetchFn) {
+        try {
+          await fetchFn('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(stateToPush),
+          });
+        } catch {
+          // Ignore best-effort LAN mirror failure after merge.
+        }
+      }
+    }
+
+    const pushed = await pushCloudState(cloudConfig, stateToPush, fetchImpl);
     if (pushed.ok) {
       saveCloudConfig({ ...cloudConfig, lastSyncedAt: pushed.syncedAt });
-      return { syncMode: 'cloud' };
+      return {
+        syncMode: 'cloud',
+        ...(mergedState ? { mergedState } : {}),
+      };
     }
     return {
       syncMode: lanOk ? 'lan' : 'local',
+      ...(mergedState ? { mergedState } : {}),
       cloudError: pushed.error,
     };
   }

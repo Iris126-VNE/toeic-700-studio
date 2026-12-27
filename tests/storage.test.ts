@@ -454,4 +454,118 @@ describe('storage client', () => {
 
     clearCloudConfig();
   });
+
+  it('pulls and merges concurrent remote attempts on normal saveUserState, and overwrites directly when overwriteRemote is true', async () => {
+    saveCloudConfig({
+      token: 'ghp_concurrent_test',
+      gistId: 'gist-concurrent',
+      login: 'Iris126-VNE',
+    });
+
+    const remoteHolder: { state: UserState; getCount: number } = {
+      getCount: 0,
+      state: {
+        ...createDefaultUserState(),
+        completedRoadmapDays: [9],
+        attempts: [
+          {
+            id: 'phone-att-1',
+            createdAt: '2026-12-27T10:00:00.000Z',
+            mode: 'daily-sprint',
+            title: 'Phone Sprint',
+            source: 'builtin',
+            durationSeconds: 90,
+            answers: [],
+          },
+        ],
+        updatedAt: '2026-12-27T10:05:00.000Z',
+      },
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/state') {
+        return new Response('Not found', { status: 404 });
+      }
+      if (
+        url === 'https://api.github.com/gists/gist-concurrent' &&
+        (!init?.method || init.method === 'GET')
+      ) {
+        remoteHolder.getCount += 1;
+        return new Response(
+          JSON.stringify({
+            id: 'gist-concurrent',
+            files: { [GIST_FILENAME]: { content: JSON.stringify(remoteHolder.state) } },
+          }),
+          { status: 200 },
+        );
+      }
+      if (
+        url === 'https://api.github.com/gists/gist-concurrent' &&
+        init?.method === 'PATCH'
+      ) {
+        const body = JSON.parse(String(init.body)) as {
+          files: Record<string, { content: string }>;
+        };
+        remoteHolder.state = JSON.parse(body.files[GIST_FILENAME].content) as UserState;
+        return new Response(JSON.stringify({ id: 'gist-concurrent' }), { status: 200 });
+      }
+      return new Response('Unexpected', { status: 500 });
+    });
+
+    // (a) Normal save from PC while phone has concurrent progress in Gist
+    const pcSnapshot: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [1, 2],
+      attempts: [
+        {
+          id: 'pc-att-1',
+          createdAt: '2026-12-27T09:00:00.000Z',
+          mode: 'full-200',
+          title: 'PC Exam',
+          source: 'builtin',
+          durationSeconds: 3600,
+          answers: [],
+        },
+      ],
+      updatedAt: '2026-12-27T10:06:00.000Z',
+    };
+
+    const normalSaved = await saveUserState(pcSnapshot, fetchMock);
+    expect(normalSaved.syncMode).toBe('cloud');
+    expect(normalSaved.cloudError).toBeUndefined();
+    expect(remoteHolder.getCount).toBe(1);
+    expect(normalSaved.mergedState?.completedRoadmapDays).toEqual([1, 2, 9]);
+    expect(normalSaved.mergedState?.attempts.map((a) => a.id)).toEqual([
+      'pc-att-1',
+      'phone-att-1',
+    ]);
+    expect(remoteHolder.state.attempts.map((a) => a.id)).toEqual([
+      'pc-att-1',
+      'phone-att-1',
+    ]);
+    expect(
+      JSON.parse(memoryStorage.getItem(STORAGE_KEY)!).attempts.map((a: { id: string }) => a.id),
+    ).toEqual(['pc-att-1', 'phone-att-1']);
+
+    // (b) Explicit overwrite (backup restore / reset progress) skips pull and replaces remote
+    const resetState: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [],
+      attempts: [],
+      updatedAt: '2026-12-27T11:00:00.000Z',
+    };
+
+    const overwriteSaved = await saveUserState(resetState, fetchMock, {
+      overwriteRemote: true,
+    });
+    expect(overwriteSaved.syncMode).toBe('cloud');
+    expect(overwriteSaved.cloudError).toBeUndefined();
+    expect(overwriteSaved.mergedState).toBeUndefined();
+    expect(remoteHolder.getCount).toBe(1); // did NOT pull before PATCH
+    expect(remoteHolder.state.completedRoadmapDays).toEqual([]);
+    expect(remoteHolder.state.attempts).toEqual([]);
+
+    clearCloudConfig();
+  });
 });

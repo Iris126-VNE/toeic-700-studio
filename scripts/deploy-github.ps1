@@ -175,7 +175,7 @@ try {
         if ($LASTEXITCODE -ne 0) {
             $stagedFiles = & git diff --cached --name-only
             foreach ($sf in $stagedFiles) {
-                if ($sf -match '(^|/)(data|node_modules|\.venv|\.superpowers|dist)/' -or $sf -match '(\.local$|\.env$|\.pem$|\.key$)') {
+                if ($sf -match '^data/|(^|/)(node_modules|\.venv|\.superpowers|dist)/' -or $sf -match '(\.local$|\.env$|\.pem$|\.key$)') {
                     throw "Refusing to commit forbidden path: $sf"
                 }
             }

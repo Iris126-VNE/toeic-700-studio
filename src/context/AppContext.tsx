@@ -113,20 +113,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const persistState = useCallback(async (snapshot: UserState, seq: number) => {
-    try {
-      const result = await saveUserState(snapshot);
-      if (!mountedRef.current || seq !== saveSeqRef.current) return;
-      dirtyRef.current = false;
-      setSyncMode(result.syncMode);
-      setCloudConfig(loadCloudConfig());
-      setCloudError(result.cloudError ?? null);
-      setSaveStatus('saved');
-    } catch {
-      if (!mountedRef.current || seq !== saveSeqRef.current) return;
-      setSaveStatus('error');
-    }
-  }, []);
+  const persistState = useCallback(
+    async (snapshot: UserState, seq: number, overwriteRemote = false) => {
+      try {
+        const result = await saveUserState(
+          snapshot,
+          undefined,
+          overwriteRemote ? { overwriteRemote: true } : undefined,
+        );
+        if (!mountedRef.current || seq !== saveSeqRef.current) return;
+        dirtyRef.current = false;
+        if (result.mergedState) {
+          const merged = result.mergedState;
+          const changed =
+            merged.updatedAt !== snapshot.updatedAt ||
+            merged.attempts.length !== snapshot.attempts.length ||
+            merged.completedRoadmapDays.length !== snapshot.completedRoadmapDays.length ||
+            Object.keys(merged.mistakes).length !== Object.keys(snapshot.mistakes).length ||
+            Object.keys(merged.srs).length !== Object.keys(snapshot.srs).length ||
+            JSON.stringify(merged) !== JSON.stringify(snapshot);
+          if (changed) {
+            latestStateRef.current = merged;
+            flushedStateRef.current = merged;
+            setState(merged);
+          }
+        }
+        setSyncMode(result.syncMode);
+        setCloudConfig(loadCloudConfig());
+        setCloudError(result.cloudError ?? null);
+        setSaveStatus('saved');
+      } catch {
+        if (!mountedRef.current || seq !== saveSeqRef.current) return;
+        setSaveStatus('error');
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -309,7 +331,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const mutateState = useCallback(
-    (updater: (prev: UserState) => UserState, immediate = false) => {
+    (
+      updater: (prev: UserState) => UserState,
+      immediate = false,
+      overwriteRemote = false,
+    ) => {
       const next = updater(latestStateRef.current);
       latestStateRef.current = next;
       dirtyRef.current = true;
@@ -324,7 +350,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         clearPendingSaveTimer();
         flushedStateRef.current = next;
         setSaveStatus('saving');
-        void persistState(next, seq);
+        void persistState(next, seq, overwriteRemote);
       }
     },
     [clearPendingSaveTimer, persistState],
@@ -450,6 +476,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           updatedAt: next.updatedAt || new Date().toISOString(),
         }),
         true,
+        true,
       );
     },
     [mutateState],
@@ -463,6 +490,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         fontSize: prev.fontSize,
         updatedAt: new Date().toISOString(),
       }),
+      true,
       true,
     );
   }, [mutateState]);
