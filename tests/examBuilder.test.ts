@@ -169,13 +169,17 @@ describe('examBuilder', () => {
       });
     });
 
-    it('defaults strictListening to false when omitted', () => {
+    it('defaults to iig-cbt with strictListening true when omitted, and false for study4', () => {
       const session = buildFullMockExam();
-      expect(session.strictListening).toBe(false);
+      expect(session.strictListening).toBe(true);
       expect(session.examFormat).toBe('iig-cbt');
       expect(session.listeningTimeLimitSeconds).toBe(2700);
       expect(session.readingTimeLimitSeconds).toBe(4500);
       expect(session.catalogTestId).toBe('ets-2026-full-01');
+
+      const study4Explicit = buildFullMockExam({ strictListening: false });
+      expect(study4Explicit.examFormat).toBe('study4');
+      expect(study4Explicit.strictListening).toBe(false);
     });
 
     it('configures authentic IIG CBT split timers when examFormat is iig-cbt', () => {

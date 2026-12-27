@@ -336,6 +336,8 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   >('idle');
   const audioCheckCtxRef = useRef<AudioContext | null>(null);
   const audioCheckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioCheckUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const audioCheckSeqRef = useRef(0);
 
   // Result quick answer key states
   const [reportKeyFilter, setReportKeyFilter] = useState<ReportKeyFilter>('all');
@@ -353,7 +355,11 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   const iigStageRef = useRef(iigStage);
   const autoAdvanceStartedKeysRef = useRef<Set<string>>(new Set());
   const autoAdvanceExpectedKeyRef = useRef<string | null>(null);
-  const autoAdvanceFireTimerRef = useRef<number | null>(null);
+  const modalOpenRef = useRef(false);
+
+  useEffect(() => {
+    modalOpenRef.current = confirmExitOpen || confirmSubmitOpen;
+  }, [confirmExitOpen, confirmSubmitOpen]);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -373,9 +379,15 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   }, [iigStage]);
 
   const stopAudioCheck = useCallback(() => {
+    audioCheckSeqRef.current += 1;
     if (audioCheckTimeoutRef.current !== null) {
       clearTimeout(audioCheckTimeoutRef.current);
       audioCheckTimeoutRef.current = null;
+    }
+    if (audioCheckUtteranceRef.current) {
+      audioCheckUtteranceRef.current.onend = null;
+      audioCheckUtteranceRef.current.onerror = null;
+      audioCheckUtteranceRef.current = null;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -398,6 +410,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
   const handleRunAudioCheck = useCallback(() => {
     stopAudioCheck();
+    const mySeq = audioCheckSeqRef.current;
     let playedAnything = false;
 
     try {
@@ -441,19 +454,27 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       setAudioCheckStatus('playing');
       audioCheckTimeoutRef.current = setTimeout(() => {
         audioCheckTimeoutRef.current = null;
+        if (mySeq !== audioCheckSeqRef.current) return;
         try {
           const utterance = new SpeechSynthesisUtterance(AUDIO_CHECK_SENTENCE);
           utterance.lang = 'en-US';
           utterance.rate = 1.0;
           utterance.onend = () => {
+            if (mySeq !== audioCheckSeqRef.current) return;
+            audioCheckUtteranceRef.current = null;
             setAudioCheckStatus('ok');
           };
           utterance.onerror = () => {
+            if (mySeq !== audioCheckSeqRef.current) return;
+            audioCheckUtteranceRef.current = null;
             setAudioCheckStatus(playedAnything ? 'ok' : 'unavailable');
           };
+          audioCheckUtteranceRef.current = utterance;
           window.speechSynthesis.speak(utterance);
           playedAnything = true;
         } catch {
+          if (mySeq !== audioCheckSeqRef.current) return;
+          audioCheckUtteranceRef.current = null;
           setAudioCheckStatus(playedAnything ? 'ok' : 'unavailable');
         }
       }, 480);
@@ -461,6 +482,7 @@ export function SessionRunner({ session }: SessionRunnerProps) {
       setAudioCheckStatus('playing');
       audioCheckTimeoutRef.current = setTimeout(() => {
         audioCheckTimeoutRef.current = null;
+        if (mySeq !== audioCheckSeqRef.current) return;
         setAudioCheckStatus('ok');
       }, 650);
     } else {
@@ -619,19 +641,14 @@ export function SessionRunner({ session }: SessionRunnerProps) {
 
   const clearAutoAdvanceTimer = useCallback(() => {
     autoAdvanceExpectedKeyRef.current = null;
-    if (autoAdvanceFireTimerRef.current !== null) {
-      window.clearTimeout(autoAdvanceFireTimerRef.current);
-      autoAdvanceFireTimerRef.current = null;
-    }
   }, []);
-
-  useEffect(() => clearAutoAdvanceTimer, [clearAutoAdvanceTimer]);
 
   const enterIigTransition = useCallback(() => {
     clearAutoAdvanceTimer();
     setAutoAdvanceRemaining(null);
     setMobileDrawerOpen(false);
     setReviewModalOpen(false);
+    setConfirmExitOpen(false);
     setConfirmSubmitOpen(false);
     setConfirmSubmitStep(1);
     setRemainingSeconds(null);
@@ -682,6 +699,9 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   const advanceFromListeningScreen = useCallback(
     (expectedSessionKey?: string) => {
       if (phaseRef.current !== 'active' || iigStageRef.current !== 'listening') {
+        return;
+      }
+      if (expectedSessionKey && modalOpenRef.current) {
         return;
       }
       const activeKey = screenRef.current
@@ -737,38 +757,44 @@ export function SessionRunner({ session }: SessionRunnerProps) {
   }, [clearAutoAdvanceTimer, hasReading, enterIigTransition]);
 
   // Auto-advance countdown (5s Part 1/2, 8s Part 3/4) after audio completes in IIG Listening.
-  const isAutoAdvancing = autoAdvanceRemaining !== null;
+  // Pauses cleanly whenever Exit/Submit confirmation modal is open so single-pass audio isn't consumed behind a dialog.
+  const isIigModalOpen = confirmExitOpen || confirmSubmitOpen;
+  const isAutoAdvancing = autoAdvanceRemaining !== null && autoAdvanceRemaining > 0;
   useEffect(() => {
-    if (!isIigListeningActive || !isAutoAdvancing) return;
+    if (!isIigListeningActive || !isAutoAdvancing || isIigModalOpen) return;
 
     const id = window.setInterval(() => {
       setAutoAdvanceRemaining((prev) => {
         if (prev === null) return null;
-        if (prev <= 1) {
-          const expectedKey = autoAdvanceExpectedKeyRef.current ?? undefined;
-          if (autoAdvanceFireTimerRef.current !== null) {
-            window.clearTimeout(autoAdvanceFireTimerRef.current);
-          }
-          autoAdvanceFireTimerRef.current = window.setTimeout(() => {
-            autoAdvanceFireTimerRef.current = null;
-            advanceFromListeningRef.current(expectedKey);
-          }, 0);
-          return 0;
-        }
-        return prev - 1;
+        return prev <= 1 ? 0 : prev - 1;
       });
     }, 1000);
 
     return () => window.clearInterval(id);
-  }, [isIigListeningActive, isAutoAdvancing]);
+  }, [isIigListeningActive, isAutoAdvancing, isIigModalOpen]);
+
+  // Fire auto-advance strictly outside the state updater and only when no confirmation modal is open.
+  useEffect(() => {
+    if (!isIigListeningActive || isIigModalOpen || autoAdvanceRemaining !== 0) {
+      return;
+    }
+    const expectedKey = autoAdvanceExpectedKeyRef.current ?? undefined;
+    const t = window.setTimeout(() => {
+      advanceFromListeningRef.current(expectedKey);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [isIigListeningActive, isIigModalOpen, autoAdvanceRemaining]);
+
+  const hasActiveCountdown =
+    isExamTicking &&
+    screens.length > 0 &&
+    (isIigCbt
+      ? (iigStage === 'listening' ? listeningLimitSeconds : readingLimitSeconds) !== null
+      : session.timeLimitSeconds !== null);
 
   // Unified 1-second active timer (tracks elapsed time, per-screen speed, and section/exam countdown).
   useEffect(() => {
     if (!isExamTicking || screens.length === 0) return;
-
-    const hasCountdown = isIigCbt
-      ? (iigStage === 'listening' ? listeningLimitSeconds : readingLimitSeconds) !== null
-      : session.timeLimitSeconds !== null;
 
     const intervalId = window.setInterval(() => {
       totalElapsedRef.current += 1;
@@ -787,33 +813,32 @@ export function SessionRunner({ session }: SessionRunnerProps) {
         }
       }
 
-      if (hasCountdown) {
+      if (hasActiveCountdown) {
         setRemainingSeconds((prev) => {
           if (prev === null) return null;
-          if (prev <= 1) {
-            if (isIigCbt && iigStageRef.current === 'listening') {
-              window.setTimeout(() => handleListeningTimeoutRef.current(), 0);
-            } else {
-              window.setTimeout(() => handleSubmitRef.current(), 0);
-            }
-            return 0;
-          }
-          return prev - 1;
+          return prev <= 1 ? 0 : prev - 1;
         });
       }
     }, 1000);
 
     return () => window.clearInterval(intervalId);
-  }, [
-    isExamTicking,
-    isIigCbt,
-    iigStage,
-    listeningLimitSeconds,
-    readingLimitSeconds,
-    screens.length,
-    session.immediateFeedback,
-    session.timeLimitSeconds,
-  ]);
+  }, [isExamTicking, hasActiveCountdown, screens.length, session.immediateFeedback]);
+
+  // Trigger 00:00 expiry cleanly outside the state updater so StrictMode never double-fires.
+  useEffect(() => {
+    if (!hasActiveCountdown || remainingSeconds !== 0 || submittedRef.current) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      if (submittedRef.current || phaseRef.current !== 'active') return;
+      if (isIigCbt && iigStageRef.current === 'listening') {
+        handleListeningTimeoutRef.current();
+      } else {
+        handleSubmitRef.current();
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [hasActiveCountdown, remainingSeconds, isIigCbt, iigStage]);
 
   const answeredCount = useMemo(
     () => session.questions.filter((q) => Boolean(answers[q.id])).length,

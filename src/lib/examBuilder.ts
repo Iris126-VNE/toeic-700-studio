@@ -378,7 +378,7 @@ export function buildFullMockExam(options?: {
   const examFormat: ExamFormat =
     options?.examFormat ?? (options?.strictListening === false ? 'study4' : 'iig-cbt');
   const isIigCbt = examFormat === 'iig-cbt';
-  const strictListening = options?.strictListening ?? (options?.examFormat === 'iig-cbt');
+  const strictListening = options?.strictListening ?? isIigCbt;
 
   return assembleSession(
     {

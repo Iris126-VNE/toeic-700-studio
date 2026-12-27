@@ -157,7 +157,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* Center-Right: Desktop Horizontal Navigation Links */}
           <nav
             aria-label="Điều hướng chính"
-            className="hidden md:flex h-full items-center gap-0.5 lg:gap-1"
+            className="hidden lg:flex h-full items-center gap-1"
           >
             {PRIMARY_TABS.map((tab) => {
               const isActive = activeTab === tab.id;
@@ -250,7 +250,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div
               role="group"
               aria-label="Chọn cỡ chữ học tập"
-              className="hidden sm:inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5"
+              className="hidden xl:inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5"
             >
               {FONT_SIZES.map((size) => {
                 const selected = state.fontSize === size;
@@ -302,23 +302,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Settings className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
               <span className="hidden xl:inline">Cài đặt &amp; Nạp đề</span>
-              <span className="hidden md:inline xl:hidden">Cài đặt</span>
+              <span className="hidden lg:inline xl:hidden">Cài đặt</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content Container */}
-      <main className="pb-20 md:pb-10">
+      <main className="pb-20 lg:pb-10">
         <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6">
           {children}
         </div>
       </main>
 
-      {/* Mobile Fixed 4-Tab Bottom Navigation Bar */}
+      {/* Mobile & Tablet Fixed 4-Tab Bottom Navigation Bar */}
       <nav
         aria-label="Điều hướng di động"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)] lg:hidden"
       >
         {PRIMARY_TABS.map((tab) => {
           const Icon = tab.icon;

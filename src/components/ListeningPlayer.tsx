@@ -63,6 +63,7 @@ export function ListeningPlayer({
   const [rate, setRate] = useState<number>(1.0);
   const [usedTtsFallback, setUsedTtsFallback] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [blockedTurnIndex, setBlockedTurnIndex] = useState(0);
   const [showEvidence, setShowEvidence] = useState(true);
 
   const controllerRef = useRef<AudioQueueController | null>(null);
@@ -106,6 +107,7 @@ export function ListeningPlayer({
         setIsPlaying(false);
         setIsPaused(false);
         setAutoplayBlocked(false);
+        setBlockedTurnIndex(0);
         setLocalCompleted(true);
         if (effectiveStrictRef.current) {
           strictCompletedKeysRef.current.add(sessionKeyRef.current);
@@ -115,7 +117,8 @@ export function ListeningPlayer({
       onFallbackTts: () => {
         setUsedTtsFallback(true);
       },
-      onAutoplayBlocked: () => {
+      onAutoplayBlocked: (turnIdx) => {
+        setBlockedTurnIndex(turnIdx);
         setIsPlaying(false);
         setIsPaused(false);
         setAutoplayBlocked(true);
@@ -140,6 +143,7 @@ export function ListeningPlayer({
     setActiveTurnIndex(-1);
     setUsedTtsFallback(false);
     setAutoplayBlocked(false);
+    setBlockedTurnIndex(0);
 
     const alreadyDone =
       strictCompletedRef.current || strictCompletedKeysRef.current.has(sessionKey);
@@ -175,12 +179,16 @@ export function ListeningPlayer({
   const handleStartIigAudio = () => {
     const controller = controllerRef.current;
     if (!controller || !hasTurns || isLocked) return;
+    const startIdx = autoplayBlocked
+      ? Math.min(blockedTurnIndex, Math.max(0, turns.length - 1))
+      : 0;
     setAutoplayBlocked(false);
+    setBlockedTurnIndex(0);
     setLocalCompleted(false);
     setUsedTtsFallback(false);
     setIsPaused(false);
     controller.setRate(1.0);
-    controller.play(turns, 0);
+    controller.play(turns, startIdx);
   };
 
   const handlePlayPause = () => {

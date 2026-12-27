@@ -300,6 +300,22 @@ export function TestDetailView() {
                 </p>
               </div>
 
+              {test.isMockPool && (
+                <div
+                  className="flex items-start gap-2.5 rounded-xl border px-4 py-3 text-[12.5px] leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--warn-bg)',
+                    borderColor: 'var(--warn-border)',
+                    color: 'var(--warn-text)',
+                  }}
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+                  <p>
+                    <strong>Lưu ý tránh lộ đề Mock:</strong> Đây là kho câu hỏi của đề Full Mock 200. Nếu bạn muốn luyện từng Part mà không làm mất tính khách quan khi thi thử 200 câu, hãy dùng <strong>Bộ Luyện Chuyên Sâu 7 Part (Kho Drill)</strong>.
+                  </p>
+                </div>
+              )}
+
               {/* Part Checkboxes + Quick Buttons */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -491,12 +507,17 @@ export function TestDetailView() {
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
                 <div className="space-y-1">
-                  <p>
-                    Sẵn sàng để bắt đầu làm bài thi đầy đủ? Chế độ <strong>IIG CBT Thực tế</strong> sẽ tách đồng hồ Listening (45 phút — tự chạy audio 1 lượt, không được quay lại câu trước) và Reading (75 phút — tự do nhảy câu &amp; đánh dấu Review) y hệt thi máy tính tại IIG Vietnam.
-                  </p>
-                  {splitListeningMins !== null && splitReadingMins !== null && test.id !== 'ets-2026-full-01' && (
-                    <p className="font-score text-[12px] font-semibold">
-                      Áp dụng cho đề này ({test.questionCount} câu): Listening {splitListeningMins} phút + Reading {splitReadingMins} phút.
+                  {hasBothSkills && splitListeningMins !== null && splitReadingMins !== null ? (
+                    <p>
+                      Sẵn sàng để bắt đầu làm bài thi đầy đủ? Chế độ <strong>IIG CBT Thực tế</strong> sẽ tách đồng hồ <strong>Listening ({splitListeningMins} phút</strong> — tự chạy audio 1 lượt, không được quay lại câu trước) và <strong>Reading ({splitReadingMins} phút</strong> — tự do nhảy câu &amp; đánh dấu Review) y hệt thi máy tính tại IIG Vietnam.
+                    </p>
+                  ) : availableListeningParts.length > 0 ? (
+                    <p>
+                      Sẵn sàng bắt đầu? Bộ đề này chỉ gồm phần <strong>Listening ({test.durationMinutes} phút, {test.questionCount} câu)</strong>. Chế độ <strong>IIG CBT Thực tế</strong> sẽ tự chạy audio 1 lượt duy nhất, khóa quay lại câu trước và tự nộp bài khi hết phần Nghe.
+                    </p>
+                  ) : (
+                    <p>
+                      Sẵn sàng bắt đầu? Bộ đề này chỉ gồm phần <strong>Reading ({test.durationMinutes} phút, {test.questionCount} câu)</strong>. Chế độ <strong>IIG CBT Thực tế</strong> cho phép di chuyển tự do, dùng <em>Mark for Review</em> và tắt bút đánh dấu văn bản đúng chuẩn phòng thi.
                     </p>
                   )}
                 </div>
