@@ -1,14 +1,14 @@
 import { AppShell } from './components/AppShell';
 import { SessionRunner } from './components/SessionRunner';
 import { AppProvider, useApp } from './context/AppContext';
-import { ExamSimulatorView } from './views/ExamSimulatorView';
-import { PartDrillsView } from './views/PartDrillsView';
 import { ReviewHubView } from './views/ReviewHubView';
 import { SettingsPacksView } from './views/SettingsPacksView';
+import { TestDetailView } from './views/TestDetailView';
+import { TestLibraryView } from './views/TestLibraryView';
 import { TodayView } from './views/TodayView';
 
 function AppContent() {
-  const { loading, activeTab, activeSession } = useApp();
+  const { loading, activeTab, selectedTestId, activeSession } = useApp();
 
   if (loading) {
     return (
@@ -27,14 +27,14 @@ function AppContent() {
     <AppShell>
       {activeSession !== null ? (
         <SessionRunner key={activeSession.id} session={activeSession} />
-      ) : activeTab === 'today' ? (
+      ) : activeTab === 'library' ? (
+        selectedTestId ? <TestDetailView key={selectedTestId} /> : <TestLibraryView />
+      ) : activeTab === 'roadmap' ? (
         <TodayView />
-      ) : activeTab === 'drills' ? (
-        <PartDrillsView />
-      ) : activeTab === 'exams' ? (
-        <ExamSimulatorView />
-      ) : activeTab === 'review' ? (
-        <ReviewHubView />
+      ) : activeTab === 'flashcards' ? (
+        <ReviewHubView key="study" initialSubtab="srs" mode="study" />
+      ) : activeTab === 'analytics' ? (
+        <ReviewHubView key="analytics" initialSubtab="analytics" mode="analytics" />
       ) : (
         <SettingsPacksView />
       )}

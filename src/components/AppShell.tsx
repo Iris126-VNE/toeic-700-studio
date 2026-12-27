@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
 import {
-  BookMarked,
+  BarChart3,
+  BookOpen,
   CalendarDays,
-  ClipboardCheck,
   Cloud,
   Layers,
   Moon,
@@ -23,28 +23,28 @@ interface PrimaryNavItem {
 
 const PRIMARY_TABS: readonly PrimaryNavItem[] = [
   {
-    id: 'today',
-    label: 'Hôm nay',
-    mobileLabel: 'Hôm nay',
+    id: 'library',
+    label: 'Thư viện đề thi',
+    mobileLabel: 'Thư viện',
+    icon: BookOpen,
+  },
+  {
+    id: 'roadmap',
+    label: 'Lộ trình 700',
+    mobileLabel: 'Lộ trình',
     icon: CalendarDays,
   },
   {
-    id: 'drills',
-    label: 'Luyện Part',
-    mobileLabel: 'Luyện Part',
+    id: 'flashcards',
+    label: 'Flashcards & Sổ lỗi',
+    mobileLabel: 'Flashcards',
     icon: Layers,
   },
   {
-    id: 'exams',
-    label: 'Thi thử',
-    mobileLabel: 'Thi thử',
-    icon: ClipboardCheck,
-  },
-  {
-    id: 'review',
-    label: 'Sổ lỗi & Từ vựng',
-    mobileLabel: 'Sổ lỗi',
-    icon: BookMarked,
+    id: 'analytics',
+    label: 'Thống kê',
+    mobileLabel: 'Thống kê',
+    icon: BarChart3,
   },
 ];
 
@@ -55,6 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     state,
     activeTab,
     setActiveTab,
+    setSelectedTestId,
     syncMode,
     cloudError,
     saveStatus,
@@ -73,7 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [state.srs],
   );
 
-  // Focus Mode: hide navigation chrome completely so the study canvas gets full width.
+  // Focus Mode: hide navigation chrome completely so the study/exam canvas gets full width.
   if (activeSession !== null) {
     return (
       <main className="min-h-screen w-full bg-[var(--bg)] text-[var(--ink)]">
@@ -84,7 +85,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isDark = state.theme === 'dark';
 
-  const syncLabel =
+  const handleNavigate = (tab: NavTab) => {
+    setActiveTab(tab);
+    if (tab === 'library') {
+      setSelectedTestId(null);
+    }
+  };
+
+  const syncShortLabel =
+    saveStatus === 'saving'
+      ? 'Đang lưu...'
+      : saveStatus === 'error'
+        ? 'Lỗi lưu'
+        : syncMode === 'cloud'
+          ? 'Đám mây'
+          : syncMode === 'lan'
+            ? 'LAN'
+            : 'Cục bộ';
+
+  const syncFullLabel =
     saveStatus === 'saving'
       ? 'Đang lưu...'
       : saveStatus === 'error'
@@ -106,122 +125,132 @@ export function AppShell({ children }: { children: ReactNode }) {
             ? 'var(--ok-text)'
             : 'var(--muted)';
 
-  const syncTitle = cloudError ? `${syncLabel} — ${cloudError}` : syncLabel;
+  const syncTitle = cloudError ? `${syncFullLabel} — ${cloudError}` : syncFullLabel;
+
+  const badgeTotal = unresolvedMistakes + dueSrsCount;
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      {/* Desktop fixed 220px sidebar */}
-      <aside
-        aria-label="Điều hướng chính"
-        className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-[220px] md:flex-col border-r border-[var(--border)] bg-[var(--surface)]"
-      >
-        {/* Brand mark */}
-        <div className="flex items-center gap-3 px-4 py-5 border-b border-[var(--border)]">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] font-score text-[13px] font-bold tracking-tight">
-            700
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-[14px] font-semibold tracking-tight text-[var(--ink)]">
-              TOEIC Studio
-            </div>
-            <div className="truncate text-[11px] text-[var(--muted)]">
-              Lộ trình 8 tuần
-            </div>
-          </div>
-        </div>
-
-        {/* 4 primary navigation tabs */}
-        <nav className="flex-1 space-y-1 px-2.5 py-4">
-          {PRIMARY_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            const isReview = tab.id === 'review';
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`group relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13.5px] transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
-                    : 'font-medium text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent)]"
-                  />
-                )}
-                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
-                <span className="truncate flex-1">{tab.label}</span>
-                {isReview && (unresolvedMistakes > 0 || dueSrsCount > 0) && (
-                  <span
-                    className="flex shrink-0 items-center gap-1 font-score text-[10.5px]"
-                    title={`${unresolvedMistakes} câu lỗi chưa vững · ${dueSrsCount} thẻ SRS đến hạn`}
-                  >
-                    {unresolvedMistakes > 0 && (
-                      <span className="rounded px-1.5 py-0.5 bg-[var(--err-bg)] text-[var(--err-text)]">
-                        {unresolvedMistakes}
-                      </span>
-                    )}
-                    {dueSrsCount > 0 && (
-                      <span className="rounded px-1.5 py-0.5 bg-[var(--surface-subtle)] text-[var(--muted)]">
-                        {dueSrsCount}
-                      </span>
-                    )}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Compact sidebar footer */}
-        <div className="space-y-2.5 border-t border-[var(--border)] p-3">
+      {/* Study4-style sticky top white horizontal navbar */}
+      <header className="sticky top-0 z-30 h-16 border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-2 px-4 sm:px-6">
+          {/* Left: Brand mark */}
           <button
             type="button"
-            onClick={() => setActiveTab('settings')}
-            aria-current={activeTab === 'settings' ? 'page' : undefined}
-            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors cursor-pointer ${
-              activeTab === 'settings'
-                ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
-                : 'font-medium text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-            }`}
+            onClick={() => handleNavigate('library')}
+            aria-label="Về trang Thư viện đề thi TOEIC 700"
+            className="flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-2 text-left transition-opacity hover:opacity-90 cursor-pointer"
           >
-            <Settings className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-            <span className="truncate">Cài đặt &amp; Nạp đề</span>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] font-score text-[13px] font-bold tracking-tight text-[var(--accent-ink)]">
+              700
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="text-[15.5px] font-extrabold tracking-tight text-[var(--ink)] whitespace-nowrap">
+                TOEIC 700
+              </div>
+              <div className="hidden xl:block text-[10.5px] font-medium text-[var(--muted)] whitespace-nowrap">
+                Study4 × IIG CBT
+              </div>
+            </div>
           </button>
 
-          {/* Theme toggle */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-            className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+          {/* Center-Right: Desktop Horizontal Navigation Links */}
+          <nav
+            aria-label="Điều hướng chính"
+            className="hidden md:flex h-full items-center gap-0.5 lg:gap-1"
           >
-            <span className="flex items-center gap-2">
-              {isDark ? (
-                <Moon className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.8} />
+            {PRIMARY_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const isFlashcards = tab.id === 'flashcards';
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleNavigate(tab.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative flex h-full items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3.5 text-[13px] lg:text-[13.5px] transition-colors cursor-pointer ${
+                    isActive
+                      ? 'font-semibold text-[var(--accent)]'
+                      : 'font-medium text-[var(--muted)] hover:bg-[var(--surface-subtle)]/60 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {isFlashcards && badgeTotal > 0 && (
+                    <span
+                      title={`${unresolvedMistakes} câu lỗi chưa thuộc · ${dueSrsCount} thẻ SRS đến hạn`}
+                      className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 font-score text-[10.5px] font-bold leading-none ${
+                        unresolvedMistakes > 0
+                          ? 'bg-[var(--err-bg)] text-[var(--err-text)]'
+                          : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      }`}
+                    >
+                      {unresolvedMistakes > 0 ? unresolvedMistakes : dueSrsCount}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-t-full bg-[var(--accent)]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Far-Right: Compact Utility Controls */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Sync Status Pill (clickable to Settings) */}
+            <button
+              type="button"
+              onClick={() => handleNavigate('settings')}
+              title={syncTitle}
+              aria-label={syncFullLabel}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border px-2 sm:px-2.5 text-[11.5px] font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+              style={
+                saveStatus === 'error'
+                  ? {
+                      backgroundColor: 'var(--err-bg)',
+                      borderColor: 'var(--err-border)',
+                      color: 'var(--err-text)',
+                    }
+                  : syncMode === 'cloud' && !cloudError && saveStatus === 'saved'
+                    ? {
+                        backgroundColor: 'var(--ok-bg)',
+                        borderColor: 'var(--ok-border)',
+                        color: 'var(--ok-text)',
+                      }
+                    : syncMode === 'lan' && saveStatus === 'saved'
+                      ? {
+                          backgroundColor: 'var(--ok-bg)',
+                          borderColor: 'var(--ok-border)',
+                          color: 'var(--ok-text)',
+                        }
+                      : {
+                          backgroundColor: 'var(--surface-subtle)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--muted)',
+                        }
+              }
+            >
+              {syncMode === 'cloud' && saveStatus === 'saved' && !cloudError ? (
+                <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
               ) : (
-                <Sun className="h-3.5 w-3.5 text-[var(--muted)]" strokeWidth={1.8} />
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: syncDotColor }}
+                />
               )}
-              <span>{isDark ? 'Tối' : 'Sáng'}</span>
-            </span>
-            <span className="text-[11px] text-[var(--muted)]">
-              Sáng / Tối
-            </span>
-          </button>
+              <span className="hidden lg:inline whitespace-nowrap">{syncShortLabel}</span>
+            </button>
 
-          {/* Study font size selector */}
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-[11.5px] font-medium text-[var(--muted)]">Cỡ chữ</span>
+            {/* Font size selector (15 | 17 | 19) */}
             <div
               role="group"
               aria-label="Chọn cỡ chữ học tập"
-              className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-0.5"
+              className="hidden sm:inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5"
             >
               {FONT_SIZES.map((size) => {
                 const selected = state.fontSize === size;
@@ -231,9 +260,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                     type="button"
                     onClick={() => setFontSize(size)}
                     aria-pressed={selected}
-                    className={`rounded px-2 py-0.5 font-score text-[11px] transition-colors cursor-pointer ${
+                    title={`Cỡ chữ ${size}px`}
+                    className={`h-full rounded-md px-1.5 font-score text-[11px] font-semibold transition-colors cursor-pointer ${
                       selected
-                        ? 'bg-[var(--accent)] font-semibold text-[var(--accent-ink)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                         : 'text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
@@ -242,103 +272,50 @@ export function AppShell({ children }: { children: ReactNode }) {
                 );
               })}
             </div>
+
+            {/* Light/Dark Icon Button */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              title={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              {isDark ? (
+                <Moon className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.9} />
+              ) : (
+                <Sun className="h-4 w-4 text-[var(--muted)]" strokeWidth={1.9} />
+              )}
+            </button>
+
+            {/* Settings & Pack Importer Button */}
+            <button
+              type="button"
+              onClick={() => handleNavigate('settings')}
+              aria-label="Cài đặt & Nạp đề"
+              aria-current={activeTab === 'settings' ? 'page' : undefined}
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 sm:px-2.5 lg:px-3 text-[12px] font-semibold transition-colors cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              <span className="hidden xl:inline">Cài đặt &amp; Nạp đề</span>
+              <span className="hidden md:inline xl:hidden">Cài đặt</span>
+            </button>
           </div>
-
-          {/* Sync status pill */}
-          <div
-            title={syncTitle}
-            className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium ${
-              saveStatus === 'error'
-                ? 'bg-[var(--err-bg)] text-[var(--err-text)]'
-                : syncMode === 'cloud' && !cloudError
-                  ? 'bg-[var(--ok-bg)] text-[var(--ok-text)]'
-                  : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
-            }`}
-          >
-            {syncMode === 'cloud' && saveStatus === 'saved' && !cloudError ? (
-              <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: syncDotColor }}
-              />
-            )}
-            <span className="truncate">{syncLabel}</span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile sticky top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-4 md:hidden">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--accent-ink)] font-score text-[12px] font-bold">
-            700
-          </div>
-          <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--ink)]">
-            TOEIC Studio
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span
-            title={syncTitle}
-            aria-label={syncLabel}
-            className={`mr-1 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10.5px] font-medium ${
-              syncMode === 'cloud' && saveStatus === 'saved' && !cloudError
-                ? 'bg-[var(--ok-bg)] text-[var(--ok-text)]'
-                : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
-            }`}
-          >
-            {syncMode === 'cloud' && saveStatus === 'saved' && !cloudError ? (
-              <Cloud className="h-3 w-3 shrink-0" strokeWidth={2} />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: syncDotColor }}
-              />
-            )}
-            <span className="hidden sm:inline">{syncLabel}</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] cursor-pointer"
-          >
-            {isDark ? (
-              <Moon className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.8} />
-            ) : (
-              <Sun className="h-4 w-4 text-[var(--muted)]" strokeWidth={1.8} />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            aria-label="Cài đặt & Nạp đề"
-            aria-current={activeTab === 'settings' ? 'page' : undefined}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors cursor-pointer ${
-              activeTab === 'settings'
-                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
-            }`}
-          >
-            <Settings className="h-4 w-4" strokeWidth={1.8} />
-          </button>
         </div>
       </header>
 
-      {/* Main content canvas */}
-      <main className="md:pl-[220px] pb-20 md:pb-8">
-        <div className="mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-6 md:px-10 md:py-8">
+      {/* Main Content Container */}
+      <main className="pb-20 md:pb-10">
+        <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6">
           {children}
         </div>
       </main>
 
-      {/* Mobile bottom tab bar */}
+      {/* Mobile Fixed 4-Tab Bottom Navigation Bar */}
       <nav
         aria-label="Điều hướng di động"
         className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)] md:hidden"
@@ -346,13 +323,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         {PRIMARY_TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
-          const isReview = tab.id === 'review';
+          const isFlashcards = tab.id === 'flashcards';
 
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleNavigate(tab.id)}
               aria-current={isActive ? 'page' : undefined}
               aria-label={tab.label}
               className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-colors cursor-pointer ${
@@ -367,14 +344,18 @@ export function AppShell({ children }: { children: ReactNode }) {
               )}
               <span className="relative">
                 <Icon className="h-[19px] w-[19px]" strokeWidth={isActive ? 2.1 : 1.7} />
-                {isReview && unresolvedMistakes > 0 && (
+                {isFlashcards && unresolvedMistakes > 0 && (
                   <span
                     aria-hidden="true"
                     className="absolute -right-1.5 -top-1 h-2 w-2 rounded-full bg-[var(--err-text)]"
                   />
                 )}
               </span>
-              <span className={`truncate max-w-full text-[11px] ${isActive ? 'font-semibold' : 'font-medium'}`}>
+              <span
+                className={`truncate max-w-full text-[11px] ${
+                  isActive ? 'font-semibold' : 'font-medium'
+                }`}
+              >
                 {tab.mobileLabel}
               </span>
             </button>

@@ -38,7 +38,7 @@ import type {
   UserState,
 } from '../types/toeic';
 
-export type NavTab = 'today' | 'drills' | 'exams' | 'review' | 'settings';
+export type NavTab = 'library' | 'roadmap' | 'flashcards' | 'analytics' | 'settings';
 
 export type LanInfo = {
   port: number;
@@ -51,6 +51,8 @@ export interface AppContextValue {
   loading: boolean;
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  selectedTestId: string | null;
+  setSelectedTestId: (id: string | null) => void;
   customPacks: CustomPack[];
   syncMode: SyncMode;
   cloudConfig: CloudSyncConfig | null;
@@ -79,7 +81,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<UserState>(() => createDefaultUserState());
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<NavTab>('today');
+  const [activeTab, setActiveTab] = useState<NavTab>('library');
+  const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
   const [customPacks, setCustomPacks] = useState<CustomPack[]>([]);
   const [syncMode, setSyncMode] = useState<SyncMode>('local');
   const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig | null>(() => loadCloudConfig());
@@ -604,6 +607,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loading,
       activeTab,
       setActiveTab,
+      selectedTestId,
+      setSelectedTestId,
       customPacks,
       syncMode,
       cloudConfig,
@@ -628,6 +633,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       state,
       loading,
       activeTab,
+      selectedTestId,
       customPacks,
       syncMode,
       cloudConfig,

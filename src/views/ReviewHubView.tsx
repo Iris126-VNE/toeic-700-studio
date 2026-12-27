@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  BarChart3,
   BookMarked,
   Check,
   CheckCircle2,
@@ -171,10 +170,30 @@ function getCardStatusLabel(card: SrsCard, srsState: ReturnType<typeof useApp>['
   return { label: `Hẹn ${formatIntervalDays(st.intervalDays)}`, tone: 'ok' };
 }
 
-export function ReviewHubView() {
+export interface ReviewHubViewProps {
+  initialSubtab?: SubTab;
+  mode?: 'study' | 'analytics';
+}
+
+export function ReviewHubView({
+  initialSubtab,
+  mode = 'study',
+}: ReviewHubViewProps = {}) {
   const { state, customPacks, startSession, recordSrsReview } = useApp();
 
-  const [subtab, setSubtab] = useState<SubTab>('mistakes');
+  const resolvedInitial: SubTab =
+    mode === 'analytics' ? 'analytics' : initialSubtab && initialSubtab !== 'analytics' ? initialSubtab : 'srs';
+  const [subtab, setSubtab] = useState<SubTab>(resolvedInitial);
+
+  useEffect(() => {
+    setSubtab(
+      mode === 'analytics'
+        ? 'analytics'
+        : initialSubtab && initialSubtab !== 'analytics'
+          ? initialSubtab
+          : 'srs',
+    );
+  }, [initialSubtab, mode]);
 
   // --- Subtab 1: Mistake Notebook state ---
   const [partFilter, setPartFilter] = useState<PartNumber | 'all'>('all');
@@ -346,14 +365,13 @@ export function ReviewHubView() {
   );
 
   const subtabs: readonly { id: SubTab; label: string; badge?: number; icon: typeof BookMarked }[] = [
-    { id: 'mistakes', label: 'Sổ tay Lỗi sai', badge: unresolvedCount, icon: BookMarked },
     {
       id: 'srs',
-      label: 'Thẻ Paraphrase & Collocation (SRS)',
+      label: 'Thẻ Flashcards (SRS)',
       badge: dueCards.length,
       icon: Sparkles,
     },
-    { id: 'analytics', label: 'Phân tích 990', icon: BarChart3 },
+    { id: 'mistakes', label: 'Sổ tay Lỗi sai', badge: unresolvedCount, icon: BookMarked },
   ];
 
   return (
@@ -361,52 +379,62 @@ export function ReviewHubView() {
       {/* Header */}
       <div className="space-y-1">
         <h1 className="text-[22px] font-bold tracking-tight text-[var(--ink)]">
-          Sổ lỗi &amp; Từ vựng
+          {mode === 'analytics' ? 'Thống kê & Phân tích 990' : 'Flashcards & Sổ lỗi'}
         </h1>
         <p className="text-[13.5px] text-[var(--muted)]">
-          Sửa dứt điểm lỗi sai lặp lại, ôn thẻ Paraphrase/Collocation chuẩn SM-2 và theo dõi hành trình điểm 990.
+          {mode === 'analytics'
+            ? 'Theo dõi hành trình điểm 990, độ vững từng Part 1–7, tốc độ làm bài Đọc và xếp hạng dạng bẫy yếu nhất.'
+            : 'Ôn thẻ Paraphrase/Collocation chuẩn SM-2 và xử lý dứt điểm các câu làm sai lặp lại.'}
         </p>
       </div>
 
-      {/* 3-subtab segmented header */}
-      <div
-        role="tablist"
-        aria-label="Phân mục ôn tập"
-        className="grid grid-cols-1 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 sm:grid-cols-3"
-      >
-        {subtabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = subtab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSubtab(tab.id)}
-              className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-[13px] transition-colors cursor-pointer ${
-                active
-                  ? 'bg-[var(--accent)] font-semibold text-[var(--accent-ink)]'
-                  : 'font-medium text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
-              <span className="truncate">{tab.label}</span>
-              {typeof tab.badge === 'number' && tab.badge > 0 && (
-                <span
-                  className={`shrink-0 rounded-full px-1.5 py-0.5 font-score text-[11px] font-semibold ${
-                    active
-                      ? 'bg-[var(--accent-ink)]/20 text-[var(--accent-ink)]'
-                      : 'bg-[var(--surface-subtle)] text-[var(--ink)]'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* 2-subtab Study4 header (hidden in standalone analytics mode) */}
+      {mode !== 'analytics' && (
+        <div
+          role="tablist"
+          aria-label="Phân mục ôn tập"
+          className="flex items-center gap-1 border-b border-[var(--border)]"
+        >
+          {subtabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = subtab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSubtab(tab.id)}
+                className={`relative flex items-center gap-2 whitespace-nowrap px-4 py-2.5 text-[13.5px] transition-colors cursor-pointer ${
+                  active
+                    ? 'font-semibold text-[var(--accent)]'
+                    : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                <span>{tab.label}</span>
+                {typeof tab.badge === 'number' && tab.badge > 0 && (
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-score text-[11px] font-semibold ${
+                      active
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-t-full bg-[var(--accent)]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ================================================================= */}
       {/* SUBTAB 1: MISTAKE NOTEBOOK                                        */}

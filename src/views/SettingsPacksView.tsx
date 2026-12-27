@@ -212,6 +212,7 @@ export function SettingsPacksView() {
     lanInfo,
     refreshPacks,
     setActiveTab,
+    setSelectedTestId,
     toggleTheme,
     setFontSize,
     replaceState,
@@ -235,6 +236,7 @@ export function SettingsPacksView() {
     tone: 'ok' | 'err';
     message: string;
     savedPackName?: string;
+    savedPackId?: string;
   } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -317,6 +319,7 @@ export function SettingsPacksView() {
       setPackBanner({
         tone: 'ok',
         savedPackName: result.pack.name,
+        savedPackId: result.pack.id,
         message:
           result.syncMode === 'lan'
             ? `Đã lưu bộ đề "${result.pack.name}" (${result.pack.questions.length} câu) lên máy chủ LAN và đồng bộ thiết bị.`
@@ -736,7 +739,12 @@ export function SettingsPacksView() {
             {packBanner.savedPackName && (
               <button
                 type="button"
-                onClick={() => setActiveTab('exams')}
+                onClick={() => {
+                  if (packBanner.savedPackId) {
+                    setSelectedTestId(`custom:${packBanner.savedPackId}`);
+                  }
+                  setActiveTab('library');
+                }}
                 className="shrink-0 rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer"
                 style={{
                   borderColor: 'var(--ok-border)',
@@ -1172,7 +1180,7 @@ export function SettingsPacksView() {
                 }`}
               >
                 <Sun className="h-4 w-4" strokeWidth={2} />
-                Sáng (Nordic Clean B)
+                Sáng (Study4)
               </button>
               <button
                 type="button"
