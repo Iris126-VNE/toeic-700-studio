@@ -1,0 +1,290 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  STORAGE_KEY,
+  createDefaultUserState,
+  deleteCustomPack,
+  fetchLanInfo,
+  listCustomPacks,
+  loadUserState,
+  saveCustomPack,
+  saveUserState,
+} from '../src/lib/storage';
+import type { CustomPack, UserState } from '../src/types/toeic';
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear() {
+      map.clear();
+    },
+    getItem(key: string) {
+      return map.has(key) ? map.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(map.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      map.delete(key);
+    },
+    setItem(key: string, value: string) {
+      map.set(key, String(value));
+    },
+  };
+}
+
+function makePack(): CustomPack {
+  return {
+    id: 'my-pack-1',
+    name: 'My Pack',
+    description: 'Sample',
+    createdAt: '2026-12-20T00:00:00.000Z',
+    questions: [
+      {
+        id: 'q1',
+        part: 1,
+        pool: 'custom',
+        prompt: 'Look at the photo.',
+        choices: [
+          { key: 'A', text: 'A' },
+          { key: 'B', text: 'B' },
+          { key: 'C', text: 'C' },
+          { key: 'D', text: 'D' },
+        ],
+        answer: 'A',
+        trapType: 'active-vs-passive',
+        targetSeconds: 10,
+        vnExplanation: 'Giai thich ngan gon.',
+        imageUrl: 'photo1.png',
+        audioTurns: [
+          {
+            speaker: 'Narrator',
+            voice: 'en-US-GuyNeural',
+            accent: 'US',
+            text: '(A) A (B) B (C) C (D) D',
+            audioUrl: 'clip1.mp3',
+          },
+        ],
+      },
+    ],
+    groups: [
+      {
+        id: 'g1',
+        part: 7,
+        pool: 'custom',
+        title: 'Group 1',
+        graphic: { kind: 'image', title: 'Map', imageUrl: 'map.png' },
+        passages: [{ id: 'pas1', docType: 'notice', title: 'Notice', imageUrl: 'notice.png' }],
+        audioTurns: [
+          {
+            speaker: 'Speaker',
+            voice: 'en-GB-RyanNeural',
+            accent: 'UK',
+            text: 'Hello',
+            audioUrl: 'talk.mp3',
+          },
+        ],
+        questionIds: [],
+      },
+    ],
+  };
+}
+
+describe('storage client', () => {
+  let memoryStorage: Storage;
+
+  beforeEach(() => {
+    memoryStorage = createMemoryStorage();
+    vi.stubGlobal('localStorage', memoryStorage);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('creates default UserState with version 1, target 700, and baseline 550', () => {
+    const state = createDefaultUserState();
+    expect(state.version).toBe(1);
+    expect(state.targetScore).toBe(700);
+    expect(state.baselineScore).toBe(550);
+    expect(state.completedRoadmapDays).toEqual([]);
+    expect(state.attempts).toEqual([]);
+    expect(state.mistakes).toEqual({});
+    expect(state.srs).toEqual({});
+    expect([15, 17, 19]).toContain(state.fontSize);
+    expect(['light', 'dark']).toContain(state.theme);
+  });
+
+  it('loads and saves state via LAN API and mirrors to localStorage', async () => {
+    const customState: UserState = {
+      ...createDefaultUserState(),
+      theme: 'dark',
+      completedRoadmapDays: [1, 2],
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/state' && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({ state: customState }), { status: 200 });
+      }
+      if (url === '/api/state' && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ ok: true, updatedAt: '2026-12-27T00:00:00.000Z' }), {
+          status: 200,
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const loaded = await loadUserState(fetchMock);
+    expect(loaded.syncMode).toBe('lan');
+    expect(loaded.state.theme).toBe('dark');
+    expect(loaded.state.completedRoadmapDays).toEqual([1, 2]);
+    expect(JSON.parse(memoryStorage.getItem(STORAGE_KEY)!).theme).toBe('dark');
+
+    const saved = await saveUserState({ ...customState, fontSize: 19 }, fetchMock);
+    expect(saved.syncMode).toBe('lan');
+    expect(JSON.parse(memoryStorage.getItem(STORAGE_KEY)!).fontSize).toBe(19);
+  });
+
+  it('falls back to localStorage seamlessly on network errors without throwing (Review Focus #5)', async () => {
+    const localState: UserState = {
+      ...createDefaultUserState(),
+      completedRoadmapDays: [1, 2, 3],
+    };
+    memoryStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
+
+    const offlineFetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    const loaded = await loadUserState(offlineFetch);
+    expect(loaded.syncMode).toBe('local');
+    expect(loaded.state.completedRoadmapDays).toEqual([1, 2, 3]);
+
+    const updated = { ...localState, completedRoadmapDays: [1, 2, 3, 4] };
+    const saved = await saveUserState(updated, offlineFetch);
+    expect(saved.syncMode).toBe('local');
+    expect(JSON.parse(memoryStorage.getItem(STORAGE_KEY)!).completedRoadmapDays).toEqual([1, 2, 3, 4]);
+  });
+
+  it('handles HTTP 500 or corrupt localStorage gracefully without unhandled rejection', async () => {
+    memoryStorage.setItem(STORAGE_KEY, '{not valid json');
+    const errorFetch = vi.fn(async () => new Response('boom', { status: 500 }));
+
+    const loaded = await loadUserState(errorFetch);
+    expect(loaded.syncMode).toBe('local');
+    expect(loaded.state.version).toBe(1);
+    expect(loaded.state.targetScore).toBe(700);
+  });
+
+  it('fetchLanInfo returns info on success and null when unreachable', async () => {
+    const okFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ port: 5173, lanUrls: ['http://192.168.1.10:5173'], dataDir: 'C:/data' }),
+        { status: 200 },
+      ),
+    );
+    expect(await fetchLanInfo(okFetch)).toEqual({
+      port: 5173,
+      lanUrls: ['http://192.168.1.10:5173'],
+      dataDir: 'C:/data',
+    });
+
+    const offlineFetch = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    expect(await fetchLanInfo(offlineFetch)).toBeNull();
+  });
+
+  it('uploads media files, rewrites relative filenames to /api/packs/:id/media/:filename, and saves pack', async () => {
+    const calls: { method: string; url: string; body?: unknown }[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url, body: init?.body });
+      if (method === 'PUT' && url.startsWith('/api/packs/my-pack-1/media/')) {
+        return new Response(JSON.stringify({ ok: true, url }), { status: 200 });
+      }
+      if (method === 'POST' && url === '/api/packs') {
+        return new Response(JSON.stringify({ ok: true, id: 'my-pack-1' }), { status: 200 });
+      }
+      if (method === 'GET' && url === '/api/packs') {
+        return new Response(
+          JSON.stringify({
+            packs: [
+              {
+                id: 'my-pack-1',
+                name: 'My Pack',
+                createdAt: '2026-12-20T00:00:00.000Z',
+                questionCount: 1,
+                mediaCount: 2,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === 'GET' && url === '/api/packs/my-pack-1') {
+        const postBody = JSON.parse(String(calls.find((c) => c.method === 'POST')!.body));
+        return new Response(JSON.stringify({ pack: postBody.pack }), { status: 200 });
+      }
+      if (method === 'DELETE' && url === '/api/packs/my-pack-1') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const mediaFiles = [
+      new File([new Uint8Array([1, 2, 3])], 'photo1.png', { type: 'image/png' }),
+      new File([new Uint8Array([4, 5, 6])], 'clip1.mp3', { type: 'audio/mpeg' }),
+    ];
+
+    const result = await saveCustomPack(makePack(), mediaFiles, fetchMock);
+    expect(result.ok).toBe(true);
+    expect(result.syncMode).toBe('lan');
+    expect(result.pack.questions[0].imageUrl).toBe('/api/packs/my-pack-1/media/photo1.png');
+    expect(result.pack.questions[0].audioTurns![0].audioUrl).toBe(
+      '/api/packs/my-pack-1/media/clip1.mp3',
+    );
+    expect(result.pack.groups[0].graphic!.imageUrl).toBe('/api/packs/my-pack-1/media/map.png');
+    expect(result.pack.groups[0].passages![0].imageUrl).toBe(
+      '/api/packs/my-pack-1/media/notice.png',
+    );
+    expect(result.pack.groups[0].audioTurns![0].audioUrl).toBe(
+      '/api/packs/my-pack-1/media/talk.mp3',
+    );
+
+    expect(calls[0].method).toBe('PUT');
+    expect(calls[0].url).toBe('/api/packs/my-pack-1/media/photo1.png');
+    expect(calls[1].method).toBe('PUT');
+    expect(calls[1].url).toBe('/api/packs/my-pack-1/media/clip1.mp3');
+    expect(calls[2].method).toBe('POST');
+    expect(calls[2].url).toBe('/api/packs');
+
+    const listed = await listCustomPacks(fetchMock);
+    expect(listed).toHaveLength(1);
+    expect(listed[0].id).toBe('my-pack-1');
+
+    await deleteCustomPack('my-pack-1', fetchMock);
+    expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/packs/my-pack-1')).toBe(true);
+  });
+
+  it('caches custom packs locally and falls back cleanly when /api/packs is offline', async () => {
+    const offlineFetch = vi.fn(async () => {
+      throw new TypeError('Network down');
+    });
+
+    const saved = await saveCustomPack(makePack(), [], offlineFetch);
+    expect(saved.ok).toBe(true);
+    expect(saved.syncMode).toBe('local');
+
+    const listed = await listCustomPacks(offlineFetch);
+    expect(listed).toHaveLength(1);
+    expect(listed[0].id).toBe('my-pack-1');
+
+    await deleteCustomPack('my-pack-1', offlineFetch);
+    expect(await listCustomPacks(offlineFetch)).toEqual([]);
+  });
+});

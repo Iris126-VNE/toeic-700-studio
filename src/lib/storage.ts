@@ -1,0 +1,350 @@
+import type {
+  AudioTurn,
+  CustomPack,
+  CustomPackSummary,
+  UserState,
+} from '../types/toeic';
+
+export const STORAGE_KEY = 'toeic700_state_v1';
+const PACKS_CACHE_KEY = 'toeic700_custom_packs_v1';
+
+export function createDefaultUserState(): UserState {
+  return {
+    version: 1,
+    theme: 'light',
+    fontSize: 15,
+    targetScore: 700,
+    baselineScore: 550,
+    completedRoadmapDays: [],
+    attempts: [],
+    mistakes: {},
+    srs: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function getStorage(): Storage | null {
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readJsonStorage<T>(key: string): T | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonStorage(key: string, value: unknown): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode security errors cleanly.
+  }
+}
+
+function normalizeUserState(raw: unknown): UserState {
+  const fallback = createDefaultUserState();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return fallback;
+  }
+  const obj = raw as Partial<UserState>;
+  const fontSize: 15 | 17 | 19 =
+    obj.fontSize === 15 || obj.fontSize === 17 || obj.fontSize === 19
+      ? obj.fontSize
+      : fallback.fontSize;
+
+  return {
+    version: 1,
+    theme: obj.theme === 'dark' ? 'dark' : 'light',
+    fontSize,
+    targetScore: 700,
+    baselineScore: typeof obj.baselineScore === 'number' ? obj.baselineScore : 550,
+    completedRoadmapDays: Array.isArray(obj.completedRoadmapDays)
+      ? obj.completedRoadmapDays.filter((d): d is number => typeof d === 'number')
+      : [],
+    attempts: Array.isArray(obj.attempts) ? obj.attempts : [],
+    mistakes:
+      obj.mistakes && typeof obj.mistakes === 'object' && !Array.isArray(obj.mistakes)
+        ? obj.mistakes
+        : {},
+    srs:
+      obj.srs && typeof obj.srs === 'object' && !Array.isArray(obj.srs)
+        ? obj.srs
+        : {},
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
+  };
+}
+
+function getFetch(fetchImpl?: typeof fetch): typeof fetch | null {
+  const fn = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
+  return typeof fn === 'function' ? fn : null;
+}
+
+export async function loadUserState(
+  fetchImpl?: typeof fetch,
+): Promise<{ state: UserState; syncMode: 'lan' | 'local' }> {
+  const fetchFn = getFetch(fetchImpl);
+  if (fetchFn) {
+    try {
+      const res = await fetchFn('/api/state');
+      if (res.ok) {
+        const data = (await res.json()) as { state?: unknown };
+        if (data && data.state !== null && data.state !== undefined) {
+          const normalized = normalizeUserState(data.state);
+          writeJsonStorage(STORAGE_KEY, normalized);
+          return { state: normalized, syncMode: 'lan' };
+        }
+        const localFallback = normalizeUserState(readJsonStorage<unknown>(STORAGE_KEY));
+        return { state: localFallback, syncMode: 'lan' };
+      }
+    } catch {
+      // Network error or static open -> seamless localStorage fallback.
+    }
+  }
+
+  const localState = normalizeUserState(readJsonStorage<unknown>(STORAGE_KEY));
+  return { state: localState, syncMode: 'local' };
+}
+
+export async function saveUserState(
+  state: UserState,
+  fetchImpl?: typeof fetch,
+): Promise<{ syncMode: 'lan' | 'local' }> {
+  const normalized = normalizeUserState(state);
+  writeJsonStorage(STORAGE_KEY, normalized);
+
+  const fetchFn = getFetch(fetchImpl);
+  if (fetchFn) {
+    try {
+      const res = await fetchFn('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(normalized),
+      });
+      if (res.ok) {
+        return { syncMode: 'lan' };
+      }
+    } catch {
+      // Offline -> state is already persisted in localStorage.
+    }
+  }
+
+  return { syncMode: 'local' };
+}
+
+export async function fetchLanInfo(
+  fetchImpl?: typeof fetch,
+): Promise<{ port: number; lanUrls: string[]; dataDir: string } | null> {
+  const fetchFn = getFetch(fetchImpl);
+  if (!fetchFn) return null;
+  try {
+    const res = await fetchFn('/api/info');
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      port?: unknown;
+      lanUrls?: unknown;
+      dataDir?: unknown;
+    };
+    if (
+      typeof data.port === 'number' &&
+      Array.isArray(data.lanUrls) &&
+      typeof data.dataDir === 'string'
+    ) {
+      return {
+        port: data.port,
+        lanUrls: data.lanUrls.filter((u): u is string => typeof u === 'string'),
+        dataDir: data.dataDir,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function readCachedPacks(): CustomPack[] {
+  const cached = readJsonStorage<unknown>(PACKS_CACHE_KEY);
+  return Array.isArray(cached) ? (cached as CustomPack[]) : [];
+}
+
+function upsertCachedPack(pack: CustomPack): void {
+  const existing = readCachedPacks().filter((p) => p.id !== pack.id);
+  writeJsonStorage(PACKS_CACHE_KEY, [pack, ...existing]);
+}
+
+function removeCachedPack(packId: string): void {
+  const remaining = readCachedPacks().filter((p) => p.id !== packId);
+  writeJsonStorage(PACKS_CACHE_KEY, remaining);
+}
+
+export async function listCustomPacks(fetchImpl?: typeof fetch): Promise<CustomPack[]> {
+  const fetchFn = getFetch(fetchImpl);
+  if (fetchFn) {
+    try {
+      const res = await fetchFn('/api/packs');
+      if (res.ok) {
+        const data = (await res.json()) as { packs?: CustomPackSummary[] };
+        if (Array.isArray(data.packs)) {
+          const fullPacks: CustomPack[] = [];
+          for (const summary of data.packs) {
+            if (!summary || typeof summary.id !== 'string') continue;
+            const detailRes = await fetchFn(`/api/packs/${encodeURIComponent(summary.id)}`);
+            if (detailRes.status === 404) continue;
+            if (!detailRes.ok) throw new Error(`Failed to fetch pack ${summary.id}`);
+            const detail = (await detailRes.json()) as { pack?: CustomPack };
+            if (detail?.pack) {
+              fullPacks.push(detail.pack);
+            }
+          }
+          writeJsonStorage(PACKS_CACHE_KEY, fullPacks);
+          return fullPacks;
+        }
+      }
+    } catch {
+      // Offline or API error -> return cached packs.
+    }
+  }
+
+  return readCachedPacks();
+}
+
+function rewriteLocalMediaUrl(
+  url: string | undefined,
+  packId: string,
+  uploadedNamesByLower: Map<string, string>,
+): string | undefined {
+  if (!url) return url;
+  const trimmed = url.trim();
+  if (!trimmed) return url;
+  if (/^(https?:|data:|blob:)/i.test(trimmed) || trimmed.startsWith('/')) {
+    return trimmed;
+  }
+  const withoutQuery = trimmed.split(/[?#]/)[0];
+  const segments = withoutQuery.split(/[\\/]/).filter(Boolean);
+  const basename = segments[segments.length - 1];
+  if (!basename) return trimmed;
+  const targetName = uploadedNamesByLower.get(basename.toLowerCase()) ?? basename;
+  return `/api/packs/${encodeURIComponent(packId)}/media/${encodeURIComponent(targetName)}`;
+}
+
+function rewriteTurnsMedia(
+  turns: AudioTurn[] | undefined,
+  packId: string,
+  uploadedNamesByLower: Map<string, string>,
+): AudioTurn[] | undefined {
+  if (!turns) return undefined;
+  return turns.map((turn) => ({
+    ...turn,
+    audioUrl: rewriteLocalMediaUrl(turn.audioUrl, packId, uploadedNamesByLower),
+  }));
+}
+
+function rewritePackMediaUrls(
+  pack: CustomPack,
+  uploadedNames: string[],
+): CustomPack {
+  const uploadedNamesByLower = new Map<string, string>(
+    uploadedNames.map((name) => [name.toLowerCase(), name]),
+  );
+
+  const mergedMediaFiles = Array.from(
+    new Set([...(pack.mediaFiles ?? []), ...uploadedNames]),
+  );
+
+  return {
+    ...pack,
+    mediaFiles: mergedMediaFiles.length > 0 ? mergedMediaFiles : pack.mediaFiles,
+    questions: pack.questions.map((q) => ({
+      ...q,
+      imageUrl: rewriteLocalMediaUrl(q.imageUrl, pack.id, uploadedNamesByLower),
+      audioTurns: rewriteTurnsMedia(q.audioTurns, pack.id, uploadedNamesByLower),
+    })),
+    groups: pack.groups.map((g) => ({
+      ...g,
+      audioTurns: rewriteTurnsMedia(g.audioTurns, pack.id, uploadedNamesByLower),
+      graphic: g.graphic
+        ? {
+            ...g.graphic,
+            imageUrl: rewriteLocalMediaUrl(g.graphic.imageUrl, pack.id, uploadedNamesByLower),
+          }
+        : undefined,
+      passages: g.passages?.map((p) => ({
+        ...p,
+        imageUrl: rewriteLocalMediaUrl(p.imageUrl, pack.id, uploadedNamesByLower),
+      })),
+    })),
+  };
+}
+
+export async function saveCustomPack(
+  pack: CustomPack,
+  mediaFiles: File[] = [],
+  fetchImpl?: typeof fetch,
+): Promise<{ ok: boolean; syncMode: 'lan' | 'local'; pack: CustomPack }> {
+  const fetchFn = getFetch(fetchImpl);
+  if (fetchFn) {
+    try {
+      const uploadedNames: string[] = [];
+      for (const file of mediaFiles) {
+        const res = await fetchFn(
+          `/api/packs/${encodeURIComponent(pack.id)}/media/${encodeURIComponent(file.name)}`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': file.type || 'application/octet-stream' },
+            body: file,
+          },
+        );
+        if (!res.ok) {
+          throw new Error(`Media upload failed: ${file.name}`);
+        }
+        uploadedNames.push(file.name);
+      }
+
+      const rewrittenPack = rewritePackMediaUrls(pack, uploadedNames);
+      const saveRes = await fetchFn('/api/packs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pack: rewrittenPack }),
+      });
+      if (!saveRes.ok) {
+        throw new Error(`Pack save failed: ${pack.id}`);
+      }
+
+      upsertCachedPack(rewrittenPack);
+      return { ok: true, syncMode: 'lan', pack: rewrittenPack };
+    } catch {
+      // Fall back cleanly to local cache when LAN server is unreachable.
+    }
+  }
+
+  upsertCachedPack(pack);
+  return { ok: true, syncMode: 'local', pack };
+}
+
+export async function deleteCustomPack(
+  packId: string,
+  fetchImpl?: typeof fetch,
+): Promise<void> {
+  removeCachedPack(packId);
+  const fetchFn = getFetch(fetchImpl);
+  if (!fetchFn) return;
+  try {
+    await fetchFn(`/api/packs/${encodeURIComponent(packId)}`, { method: 'DELETE' });
+  } catch {
+    // Ignore offline error; local cache entry has already been removed.
+  }
+}
