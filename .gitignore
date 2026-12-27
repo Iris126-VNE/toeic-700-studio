@@ -1,0 +1,8 @@
+node_modules/
+.venv/
+.superpowers/
+dist/
+data/
+*.local
+.DS_Store
+Thumbs.db
