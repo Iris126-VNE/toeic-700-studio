@@ -223,8 +223,10 @@ describe('firebaseSync helpers', () => {
     }
   });
 
-  it('saves, reads, and clears runtime Firebase config via localStorage', () => {
-    expect(getActiveFirebaseConfig()).toEqual({ config: null, source: 'none' });
+  it('uses baked Firebase config by default and supports runtime override + clear via localStorage', () => {
+    const initial = getActiveFirebaseConfig();
+    expect(initial.source).toBe('baked');
+    expect(initial.config?.projectId).toBe('toeic-700-studio');
 
     const cfg = {
       apiKey: 'AIzaRuntime',
@@ -237,7 +239,9 @@ describe('firebaseSync helpers', () => {
     expect(getActiveFirebaseConfig()).toEqual({ config: cfg, source: 'runtime' });
 
     clearRuntimeFirebaseConfig();
-    expect(getActiveFirebaseConfig()).toEqual({ config: null, source: 'none' });
+    const reverted = getActiveFirebaseConfig();
+    expect(reverted.source).toBe('baked');
+    expect(reverted.config?.projectId).toBe('toeic-700-studio');
   });
 
   it('hasMeaningfulProgress detects fresh default vs populated user progress', () => {

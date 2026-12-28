@@ -406,27 +406,26 @@ export function getActiveFirebaseConfig(): {
   config: FirebaseWebConfig | null;
   source: FirebaseConfigSource;
 } {
+  const storage = getStorage();
+  if (storage) {
+    try {
+      const raw = storage.getItem(FIREBASE_CONFIG_STORAGE_KEY);
+      if (raw) {
+        const parsed = parseFirebaseConfigInput(raw);
+        if (parsed.ok) {
+          return { config: parsed.config, source: 'runtime' };
+        }
+      }
+    } catch {
+      // Ignore storage read errors cleanly and fall back to baked config.
+    }
+  }
+
   if (BAKED_FIREBASE_CONFIG) {
     const validated = validateConfigObject(BAKED_FIREBASE_CONFIG);
     if (validated.ok) {
       return { config: validated.config, source: 'baked' };
     }
-  }
-
-  const storage = getStorage();
-  if (!storage) {
-    return { config: null, source: 'none' };
-  }
-
-  try {
-    const raw = storage.getItem(FIREBASE_CONFIG_STORAGE_KEY);
-    if (!raw) return { config: null, source: 'none' };
-    const parsed = parseFirebaseConfigInput(raw);
-    if (parsed.ok) {
-      return { config: parsed.config, source: 'runtime' };
-    }
-  } catch {
-    // Ignore storage read errors cleanly.
   }
 
   return { config: null, source: 'none' };
