@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#35509A" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <title>TOEIC 700 Studio — Mục tiêu 700 điểm</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('toeic700_state_v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var theme = parsed && parsed.theme === 'dark' ? 'dark' : 'light';
+          var fontSize =
+            parsed && (parsed.fontSize === 15 || parsed.fontSize === 17 || parsed.fontSize === 19)
+              ? parsed.fontSize
+              : 17;
+          var root = document.documentElement;
+          root.dataset.theme = theme;
+          root.style.colorScheme = theme;
+          root.style.setProperty('--study-font-size', fontSize + 'px');
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-B9GZJLla.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/vendor-react-CI6SGl1L.js">
+    <link rel="modulepreload" crossorigin href="./assets/data-bank-B1oVy32g.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-icons-cQ32717x.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-DFz0M3bc.css">
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+  </body>
+</html>
